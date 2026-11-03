@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import StatusBadge from "./StatusBadge";
+import mediaUrl from "../utils/mediaUrl";
 import { colors, formatPrice, radius, spacing, typography } from "../theme";
 
 // One venue in a list. Set showStatus on the owner's screen to see approval status.
@@ -11,7 +12,7 @@ const VenueCard = ({ venue, onPress, showStatus = false }) => (
         style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
         {venue.coverUrl ? (
-            <Image source={{ uri: venue.coverUrl }} style={styles.cover} accessibilityIgnoresInvertColors />
+            <Image source={{ uri: mediaUrl(venue.coverUrl) }} style={styles.cover} accessibilityIgnoresInvertColors />
         ) : (
             <View style={[styles.cover, styles.coverPlaceholder]}>
                 <Text style={typography.caption}>No photo yet</Text>

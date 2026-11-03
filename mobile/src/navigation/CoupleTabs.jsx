@@ -7,7 +7,7 @@ import { tabScreenOptions } from "./options";
 
 const Tab = createBottomTabNavigator();
 
-// Tab bar for couples (admins use it too for now: moderation is done through the API).
+// Tab bar for couples.
 const CoupleTabs = () => (
     <Tab.Navigator screenOptions={tabScreenOptions}>
         <Tab.Screen

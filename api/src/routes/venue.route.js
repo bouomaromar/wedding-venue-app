@@ -1,9 +1,12 @@
 const express = require("express");
 const venueController = require("../controllers/venue.controller");
+const mediaController = require("../controllers/media.controller");
+const { uploadPhoto } = require("../middleware/upload.middleware");
 const validate = require("../middleware/validate.middleware");
 const { requireAuth, optionalAuth, requireRole } = require("../middleware/auth.middleware");
 const { ROLES } = require("../config/constants");
 const { validateVenue, validateVenueStatus, validateVenueQuery } = require("../validators/venue.validator");
+const { validateMediaOrder } = require("../validators/media.validator");
 
 const router = express.Router();
 
@@ -22,5 +25,10 @@ router.post("/", ...ownerOnly, validate(validateVenue), venueController.createVe
 router.put("/:id", ...ownerOrAdmin, validate(validateVenue), venueController.updateVenue);
 router.patch("/:id/status", ...adminOnly, validate(validateVenueStatus), venueController.moderateVenue);
 router.delete("/:id", ...ownerOrAdmin, venueController.deleteVenue);
+
+// photos: sign-in and role are checked before the upload is read
+router.post("/:id/media", ...ownerOrAdmin, uploadPhoto, mediaController.uploadPhoto);
+router.put("/:id/media/order", ...ownerOrAdmin, validate(validateMediaOrder), mediaController.reorderMedia);
+router.delete("/:id/media/:mediaId", ...ownerOrAdmin, mediaController.deleteMedia);
 
 module.exports = router;

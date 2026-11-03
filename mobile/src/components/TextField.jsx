@@ -7,7 +7,7 @@ const TextField = ({ label, style, ...inputProps }) => (
     <View style={[styles.field, style]}>
         <Text style={styles.label}>{label}</Text>
         <TextInput
-            style={styles.input}
+            style={[styles.input, inputProps.multiline && styles.multiline]}
             placeholderTextColor={colors.textMuted}
             accessibilityLabel={label}
             {...inputProps}
@@ -27,6 +27,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.md,
         fontSize: 16,
         color: colors.text
+    },
+    multiline: {
+        minHeight: 120,
+        paddingTop: spacing.md,
+        paddingBottom: spacing.md,
+        textAlignVertical: "top"
     }
 });
 

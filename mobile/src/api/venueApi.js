@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+import { File } from "expo-file-system";
 import apiFetch from "./apiFetch";
 import handleResponse from "./handleResponse";
 
@@ -25,3 +27,48 @@ export const updateVenue = async (id, venue) =>
 
 export const deleteVenue = async (id) =>
     handleResponse(await apiFetch(`/venues/${encodeURIComponent(id)}`, { method: "DELETE" }));
+
+// --- photos. Each call answers with the venue's full, ordered media list.
+
+// Builds the upload form from an image-picker asset (after preparePhoto).
+// Expo's fetch only uploads real file objects, not React Native's old
+// { uri, name, type } shortcut ("Unsupported FormDataPart implementation"),
+// so on a phone the photo is wrapped in expo-file-system's File, which reads
+// the bytes from the phone's storage. In a web browser the picker already
+// gives a File.
+const toPhotoForm = async (asset) => {
+    const form = new FormData();
+
+    if (Platform.OS === "web") {
+        const file = asset.file ?? (await (await fetch(asset.uri)).blob());
+        form.append("file", file, asset.fileName || "photo.jpg");
+        return form;
+    }
+
+    form.append("file", new File(asset.uri));
+    return form;
+};
+
+export const uploadVenuePhoto = async (venueId, asset) =>
+    handleResponse(await apiFetch(`/venues/${encodeURIComponent(venueId)}/media`, {
+        method: "POST",
+        body: await toPhotoForm(asset)
+    }));
+
+export const deleteVenueMedia = async (venueId, mediaId) =>
+    handleResponse(await apiFetch(
+        `/venues/${encodeURIComponent(venueId)}/media/${encodeURIComponent(mediaId)}`,
+        { method: "DELETE" }
+    ));
+
+// mediaIds in the new order; the first one becomes the cover photo
+export const reorderVenueMedia = async (venueId, mediaIds) =>
+    handleResponse(await apiFetch(`/venues/${encodeURIComponent(venueId)}/media/order`, {
+        method: "PUT",
+        body: { mediaIds }
+    }));
+
+// --- admin moderation
+// changes: { status: "approved" | "rejected" | "pending" } and/or { isFeatured: true | false }
+export const moderateVenue = async (id, changes) =>
+    handleResponse(await apiFetch(`/venues/${encodeURIComponent(id)}/status`, { method: "PATCH", body: changes }));

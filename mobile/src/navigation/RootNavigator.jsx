@@ -4,10 +4,12 @@ import LoginScreen from "../screens/auth/LoginScreen";
 import RegisterScreen from "../screens/auth/RegisterScreen";
 import ExploreScreen from "../screens/venues/ExploreScreen";
 import VenueDetailsScreen from "../screens/venues/VenueDetailsScreen";
-import PlaceholderScreen from "../screens/PlaceholderScreen";
+import VenueFormScreen from "../screens/owner/VenueFormScreen";
+import VenuePhotosScreen from "../screens/owner/VenuePhotosScreen";
 import LoadingView from "../components/LoadingView";
 import CoupleTabs from "./CoupleTabs";
 import OwnerTabs from "./OwnerTabs";
+import AdminTabs from "./AdminTabs";
 import useAuth from "../store/useAuth";
 import { navigationTheme, stackScreenOptions } from "./options";
 
@@ -15,7 +17,8 @@ const Stack = createNativeStackNavigator();
 
 // Reads the session and shows one of three sets of screens:
 //   signed out -> login / register / browse as guest
-//   couple     -> couple tab bar      (admins too, for now)
+//   couple     -> couple tab bar
+//   admin      -> admin tab bar (review queue)
 //   owner      -> owner tab bar
 // Venue details is shared and opens on top of whichever set is showing.
 // When `user` changes (login, logout, session expired) React Navigation
@@ -39,13 +42,11 @@ const RootNavigator = () => {
                 ) : user.role === "owner" ? (
                     <Stack.Group>
                         <Stack.Screen name="OwnerHome" component={OwnerTabs} options={{ headerShown: false }} />
-                        <Stack.Screen
-                            name="VenueForm"
-                            component={PlaceholderScreen}
-                            options={{ title: "Add venue" }}
-                            initialParams={{ title: "Venue form", message: "The create / edit venue form comes next." }}
-                        />
+                        <Stack.Screen name="VenueForm" component={VenueFormScreen} options={{ title: "Add venue" }} />
+                        <Stack.Screen name="VenuePhotos" component={VenuePhotosScreen} options={{ title: "Photos" }} />
                     </Stack.Group>
+                ) : user.role === "admin" ? (
+                    <Stack.Screen name="AdminHome" component={AdminTabs} options={{ headerShown: false }} />
                 ) : (
                     <Stack.Screen name="CoupleHome" component={CoupleTabs} options={{ headerShown: false }} />
                 )}

@@ -1,12 +1,17 @@
-import { useLayoutEffect } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import Button from "../../components/Button";
 import Chip from "../../components/Chip";
 import ErrorMessage from "../../components/ErrorMessage";
 import LoadingView from "../../components/LoadingView";
 import StatusBadge from "../../components/StatusBadge";
+import PhotoGallery from "../../components/PhotoGallery";
 import { useVenue } from "../../hooks/useVenues";
+import useAsyncAction from "../../hooks/useAsyncAction";
+import { deleteVenue, moderateVenue } from "../../api/venueApi";
 import useAuth from "../../store/useAuth";
+import confirm from "../../utils/confirm";
 import { colors, formatPrice, radius, spacing, typography } from "../../theme";
 
 // Shared by guests, couples and owners (pushed on top of any tab).
@@ -14,10 +19,22 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     const { id, name } = route.params;
     const { user } = useAuth();
     const { data: venue, loading, error, reload } = useVenue(id);
+    const [actionError, setActionError] = useState("");
+    const { run, pending: deleting } = useAsyncAction(setActionError);
 
     useLayoutEffect(() => {
         navigation.setOptions({ title: venue?.name ?? name ?? "Venue" });
     }, [navigation, venue?.name, name]);
+
+    // reload when coming back from the edit screen (but not on first open)
+    const firstFocus = useRef(true);
+    useFocusEffect(useCallback(() => {
+        if (firstFocus.current) {
+            firstFocus.current = false;
+            return;
+        }
+        reload();
+    }, [reload]));
 
     if (loading) {
         return <LoadingView />;
@@ -34,19 +51,67 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     const photos = venue.media.filter((item) => item.type === "photo");
     const hasTour = venue.media.some((item) => item.type === "360" || item.type === "splat");
     const isCouple = user?.role === "couple";
+    const isAdmin = user?.role === "admin";
+
+    // admin: approve / reject / feature, then show the venue as it is now
+    const handleModerate = (changes) => run(async () => {
+        await moderateVenue(venue.id, changes);
+        await reload();
+    });
+    // the API decides what an owner may change; this only decides which buttons to show
+    const isMyVenue = user?.role === "owner" && user.ownerProfile?.id === venue.owner.id;
+
+    const handleDelete = async () => {
+        const confirmed = await confirm(
+            "Delete this venue?",
+            `"${venue.name}" and its photos will be removed. This can't be undone.`,
+            "Delete"
+        );
+        if (!confirmed) {
+            return;
+        }
+        run(async () => {
+            await deleteVenue(venue.id);
+            navigation.goBack();
+        });
+    };
 
     return (
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-            {photos[0] ? (
-                <Image source={{ uri: photos[0].url }} style={styles.cover} accessibilityIgnoresInvertColors />
-            ) : (
-                <View style={[styles.cover, styles.coverPlaceholder]}>
-                    <Text style={typography.caption}>No photos yet</Text>
-                </View>
-            )}
+            <PhotoGallery photos={photos} />
 
             <View style={styles.padded}>
                 {venue.status !== "approved" && <View style={styles.badge}><StatusBadge status={venue.status} /></View>}
+
+                {isAdmin && (
+                    <AdminActions venue={venue} onModerate={handleModerate} pending={deleting} error={actionError} />
+                )}
+
+                {isMyVenue && (
+                    <View style={styles.ownerActions}>
+                        <ErrorMessage message={actionError} />
+                        <View style={styles.row}>
+                            <Button
+                                title="Edit details"
+                                onPress={() => navigation.navigate("VenueForm", { id: venue.id })}
+                                style={styles.flex}
+                            />
+                            <Button
+                                title={photos.length > 0 ? `Photos (${photos.length})` : "Add photos"}
+                                variant="secondary"
+                                onPress={() => navigation.navigate("VenuePhotos", { id: venue.id, name: venue.name })}
+                                style={styles.flex}
+                            />
+                        </View>
+                        <Button
+                            title="Delete venue"
+                            variant="link"
+                            onPress={handleDelete}
+                            loading={deleting}
+                            style={styles.deleteLink}
+                        />
+                    </View>
+                )}
 
                 <Text style={typography.title}>{venue.name}</Text>
                 <Text style={styles.location}>
@@ -105,6 +170,36 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     );
 };
 
+// What an admin can do with a venue, depending on its current status.
+const AdminActions = ({ venue, onModerate, pending, error }) => (
+    <View style={styles.adminBox}>
+        <Text style={styles.adminTitle}>Admin review</Text>
+        <Text style={styles.adminHint}>
+            {venue.status === "pending" && "Couples can't see this venue until you approve it."}
+            {venue.status === "approved" && "This venue is live. Featured venues are shown first."}
+            {venue.status === "rejected" && "This venue is hidden from couples."}
+        </Text>
+        <ErrorMessage message={error} />
+        <View style={styles.row}>
+            {venue.status !== "approved" && (
+                <Button title="Approve" onPress={() => onModerate({ status: "approved" })} disabled={pending} style={styles.flex} />
+            )}
+            {venue.status !== "rejected" && (
+                <Button title="Reject" variant="secondary" onPress={() => onModerate({ status: "rejected" })} disabled={pending} style={styles.flex} />
+            )}
+        </View>
+        {venue.status === "approved" && (
+            <Button
+                title={venue.isFeatured ? "Remove from featured" : "Feature this venue"}
+                variant="link"
+                onPress={() => onModerate({ isFeatured: !venue.isFeatured })}
+                disabled={pending}
+                style={styles.featureLink}
+            />
+        )}
+    </View>
+);
+
 const Fact = ({ label, value }) => (
     <View style={styles.fact}>
         <Text style={typography.caption}>{label}</Text>
@@ -123,9 +218,22 @@ const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { paddingBottom: spacing.xxl },
     padded: { padding: spacing.lg },
-    cover: { width: "100%", aspectRatio: 4 / 3, backgroundColor: colors.chip },
-    coverPlaceholder: { alignItems: "center", justifyContent: "center" },
     badge: { marginBottom: spacing.sm },
+    ownerActions: { marginBottom: spacing.lg },
+    row: { flexDirection: "row", gap: spacing.md },
+    flex: { flex: 1 },
+    deleteLink: { alignSelf: "center", marginTop: spacing.xs },
+    adminBox: {
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: radius.md,
+        padding: spacing.md,
+        marginBottom: spacing.lg
+    },
+    adminTitle: { ...typography.subheading, marginBottom: spacing.xs },
+    adminHint: { ...typography.caption, lineHeight: 20, marginBottom: spacing.md },
+    featureLink: { alignSelf: "center", marginTop: spacing.xs },
     location: { ...typography.caption, marginTop: spacing.xs },
     facts: {
         flexDirection: "row",

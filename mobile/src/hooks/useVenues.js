@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import * as venueApi from "../api/venueApi";
+import * as lookupApi from "../api/lookupApi";
 import useFetch from "./useFetch";
 import usePaginatedList from "./usePaginatedList";
 
@@ -20,4 +21,20 @@ export const useMyVenues = () => {
 export const useVenue = (id) => {
     const fetchVenue = useCallback(() => venueApi.getVenue(id), [id]);
     return useFetch(fetchVenue);
+};
+
+// Everything the add/edit venue form needs, loaded in parallel.
+// `id` is undefined when adding a new venue.
+export const useVenueFormData = (id) => {
+    const loadFormData = useCallback(async () => {
+        const [regions, styleTags, amenities, venue] = await Promise.all([
+            lookupApi.getRegions(),
+            lookupApi.getStyles(),
+            lookupApi.getAmenities(),
+            id ? venueApi.getVenue(id) : Promise.resolve(null)
+        ]);
+        return { regions, styleTags, amenities, venue };
+    }, [id]);
+
+    return useFetch(loadFormData);
 };

@@ -6,3 +6,6 @@ node_modules/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# uploaded photos (local storage)
+/api/uploads/

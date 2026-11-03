@@ -2,6 +2,8 @@ const { withTransaction } = require("../config/db");
 const { ROLES } = require("../config/constants");
 const venueRepository = require("../repositories/venue.repository");
 const venueOwnerRepository = require("../repositories/venueOwner.repository");
+const mediaRepository = require("../repositories/media.repository");
+const storage = require("../storage");
 const PG = require("../utils/pgErrors");
 const { getPagination, toPage } = require("../utils/pagination");
 const { isUuid } = require("../utils/validation");
@@ -135,6 +137,10 @@ const moderateVenue = async (id, changes, user) => {
 const deleteVenue = async (id, user) => {
     await assertCanManage(id, user);
 
+    // the media rows go with the venue (ON DELETE CASCADE), but the files
+    // don't, so note them first and delete them once the venue is gone
+    const media = await mediaRepository.findByVenue(id);
+
     try {
         await venueRepository.remove(id);
     } catch (error) {
@@ -144,6 +150,9 @@ const deleteVenue = async (id, user) => {
         }
         throw error;
     }
+
+    // best effort: a file left behind wastes space but breaks nothing
+    await Promise.allSettled(media.map((item) => storage.remove(item.url)));
 };
 
 module.exports = {
@@ -153,5 +162,6 @@ module.exports = {
     createVenue,
     updateVenue,
     moderateVenue,
-    deleteVenue
+    deleteVenue,
+    assertCanManage
 };

@@ -25,7 +25,7 @@ The project is plain JavaScript (no TypeScript).
 ## Navigation & Routing
 
 - This project uses **React Navigation** (not Expo Router), as set in the system design document. Navigators live in `src/navigation/`: `RootNavigator.jsx` picks the auth screens, couple tabs or owner tabs from the signed-in user's role; shared screens (e.g. `VenueDetails`) are registered once in the root stack.
-- Screens live in `src/screens/`. Screens never call `fetch`: they use hooks from `src/hooks/`, which call functions in `src/api/`.
+- Screens live in `src/screens/`. Screens never call `fetch` directly: they load data through hooks in `src/hooks/`, and call the functions in `src/api/` for actions (save, delete), usually wrapped in `useAsyncAction`.
 - Docs: https://reactnavigation.org/docs/getting-started
 
 ## Building with EAS

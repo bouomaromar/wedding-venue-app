@@ -46,24 +46,52 @@ const refreshTokens = () => {
     return refreshInFlight;
 };
 
+// Seconds left before a JWT expires (its "exp" claim), or 0 if unreadable.
+// Only used to renew early; the API still checks every token itself.
+const secondsLeft = (token) => {
+    try {
+        const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        return payload.exp - Date.now() / 1000;
+    } catch {
+        return 0;
+    }
+};
+
+// Renews the access token when it has under 30 seconds left. Uploads need
+// this: if the API rejects an upload half-way (expired token), the phone
+// reports a broken connection instead of the 401.
+const ensureFreshToken = async () => {
+    const accessToken = await getAccessToken();
+    if (accessToken && secondsLeft(accessToken) < 30 && (await getRefreshToken())) {
+        if (!(await refreshTokens())) {
+            notifySessionExpired();
+        }
+    }
+};
+
 // fetch for the API: prefixes the base URL, sends JSON and the access token,
 // and when the access token has expired (401), refreshes it once and retries.
+// `body` can be a plain object (sent as JSON) or a FormData (file uploads);
+// for FormData, fetch sets the multipart Content-Type itself.
 const apiFetch = async (path, { body, headers, ...options } = {}) => {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+
     const send = async () => {
         const accessToken = await getAccessToken();
         return fetch(`${API_URL}${path}`, {
             ...options,
             headers: {
                 Accept: "application/json",
-                ...(body !== undefined && { "Content-Type": "application/json" }),
+                ...(body !== undefined && !isForm && { "Content-Type": "application/json" }),
                 ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
                 ...headers
             },
-            body: body !== undefined ? JSON.stringify(body) : undefined
+            body: body === undefined ? undefined : isForm ? body : JSON.stringify(body)
         });
     };
 
     try {
+        await ensureFreshToken();
         let response = await send();
 
         if (response.status === 401 && (await getRefreshToken())) {
@@ -75,9 +103,10 @@ const apiFetch = async (path, { body, headers, ...options } = {}) => {
         }
 
         return response;
-    } catch {
-        // fetch only throws when the request never reached the server
-        throw new Error("Can't reach the server. Check your connection and the API address in .env.");
+    } catch (error) {
+        // fetch only throws when the request never got an answer
+        const detail = __DEV__ ? ` (${error.message}, API: ${API_URL})` : "";
+        throw new Error(`Can't reach the server. Check the API is running and the phone is on the same Wi-Fi.${detail}`);
     }
 };
 

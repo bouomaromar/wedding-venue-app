@@ -11,6 +11,10 @@ import TextField from "../../components/TextField";
 import FieldError from "../../components/FieldError";
 import ReviewChanges from "../../components/ReviewChanges";
 import FavoriteButton from "../../components/FavoriteButton";
+import ReviewItem from "../../components/ReviewItem";
+import StarRating from "../../components/StarRating";
+import { useMyReview, useVenueReviews } from "../../hooks/useReviews";
+import { formatDayLong } from "../../utils/dates";
 import { useVenue } from "../../hooks/useVenues";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { deleteVenue, moderateVenue } from "../../api/venueApi";
@@ -23,6 +27,8 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     const { id, name } = route.params;
     const { user } = useAuth();
     const { data: venue, loading, error, reload } = useVenue(id);
+    const reviews = useVenueReviews(id);
+    const myReview = useMyReview(id, user?.role === "couple");
     const [actionError, setActionError] = useState("");
     const { run, pending: deleting } = useAsyncAction(setActionError);
 
@@ -35,15 +41,19 @@ const VenueDetailsScreen = ({ route, navigation }) => {
         });
     }, [navigation, venue?.name, name, id, canSave]);
 
-    // reload when coming back from the edit screen (but not on first open)
+    // reload when coming back from the edit or review screens (but not on first open)
     const firstFocus = useRef(true);
+    const { refresh: refreshReviews } = reviews;
+    const { reload: reloadMyReview } = myReview;
     useFocusEffect(useCallback(() => {
         if (firstFocus.current) {
             firstFocus.current = false;
             return;
         }
         reload();
-    }, [reload]));
+        refreshReviews();
+        reloadMyReview();
+    }, [reload, refreshReviews, reloadMyReview]));
 
     if (loading) {
         return <LoadingView />;
@@ -169,6 +179,21 @@ const VenueDetailsScreen = ({ route, navigation }) => {
                             {venue.amenities.map((amenity) => <Chip key={amenity.id} label={amenity.name} />)}
                         </View>
                     </Section>
+                )}
+
+                {venue.status === "approved" && (
+                    <ReviewsSection
+                        venue={venue}
+                        reviews={reviews}
+                        mine={isCouple ? myReview.data : null}
+                        onWrite={() => navigation.navigate("ReviewForm", { venueId: venue.id, venueName: venue.name })}
+                        onSeeAll={() => navigation.navigate("VenueReviews", {
+                            venueId: venue.id,
+                            name: venue.name,
+                            ratingAvg: venue.ratingAvg,
+                            ratingCount: venue.ratingCount
+                        })}
+                    />
                 )}
 
                 <Section title="Contact">
@@ -320,6 +345,71 @@ const Fact = ({ label, value }) => (
     </View>
 );
 
+const PREVIEW_COUNT = 3;
+
+// Average, the couple's own review (or how to write one), the newest reviews.
+const ReviewsSection = ({ venue, reviews, mine, onWrite, onSeeAll }) => {
+    const preview = reviews.items.slice(0, PREVIEW_COUNT);
+    const total = venue.ratingCount;
+
+    return (
+        <Section title="Reviews">
+            {total > 0 ? (
+                <View style={styles.ratingSummary}>
+                    <Text style={styles.ratingAverage}>{venue.ratingAvg.toFixed(1)}</Text>
+                    <StarRating value={venue.ratingAvg} size={18} />
+                    <Text style={typography.caption}>{total} {total === 1 ? "review" : "reviews"}</Text>
+                </View>
+            ) : (
+                <Text style={typography.caption}>No reviews yet.</Text>
+            )}
+
+            <MyReviewBox mine={mine} onWrite={onWrite} />
+
+            {preview.map((review, index) => (
+                <ReviewItem key={review.id} review={review} last={index === preview.length - 1} />
+            ))}
+            {total > PREVIEW_COUNT && (
+                <Button title={`See all ${total} reviews`} variant="link" onPress={onSeeAll} style={styles.seeAll} />
+            )}
+        </Section>
+    );
+};
+
+// Couples only: their review with an Edit link, a button to write one once
+// their booked wedding day has come, or when they'll be able to.
+const MyReviewBox = ({ mine, onWrite }) => {
+    if (!mine) {
+        return null;
+    }
+    if (mine.review) {
+        return (
+            <View style={styles.myReview}>
+                <View style={styles.myReviewTop}>
+                    <Text style={styles.myReviewTitle}>Your review</Text>
+                    <Button title="Edit" variant="link" onPress={onWrite} style={styles.editLink} />
+                </View>
+                <StarRating value={mine.review.rating} size={16} />
+                {mine.review.comment ? <Text style={styles.myReviewText} numberOfLines={3}>{mine.review.comment}</Text> : null}
+            </View>
+        );
+    }
+    if (mine.canReview) {
+        return (
+            <View style={styles.myReview}>
+                <Text style={styles.myReviewTitle}>How was your wedding here?</Text>
+                <Button title="Write a review" variant="secondary" onPress={onWrite} style={styles.writeButton} />
+            </View>
+        );
+    }
+    if (mine.waitUntil) {
+        return (
+            <Text style={styles.waitNote}>You can review this venue after your wedding on {formatDayLong(mine.waitUntil)}.</Text>
+        );
+    }
+    return null;
+};
+
 const Section = ({ title, children }) => (
     <View style={styles.section}>
         <Text style={styles.sectionTitle}>{title}</Text>
@@ -328,6 +418,22 @@ const Section = ({ title, children }) => (
 );
 
 const styles = StyleSheet.create({
+    ratingSummary: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    ratingAverage: { fontSize: 22, fontWeight: "700", color: colors.text },
+    myReview: {
+        backgroundColor: colors.chip,
+        borderRadius: radius.md,
+        padding: spacing.md,
+        marginTop: spacing.md,
+        marginBottom: spacing.xs
+    },
+    myReviewTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    myReviewTitle: { fontSize: 15, fontWeight: "600", color: colors.text },
+    myReviewText: { ...typography.body, marginTop: spacing.xs },
+    editLink: { paddingVertical: 0, minHeight: 0 },
+    writeButton: { marginTop: spacing.sm },
+    waitNote: { ...typography.caption, lineHeight: 19, marginTop: spacing.md },
+    seeAll: { alignSelf: "flex-start" },
     screen: { flex: 1, backgroundColor: colors.background },
     content: { paddingBottom: spacing.xxl },
     padded: { padding: spacing.lg },

@@ -10,6 +10,8 @@ import VenueTourEditScreen from "../screens/owner/VenueTourEditScreen";
 import VenueTourArrowsScreen from "../screens/owner/VenueTourArrowsScreen";
 import VenueTourScreen from "../screens/venues/VenueTourScreen";
 import BookingRequestScreen from "../screens/bookings/BookingRequestScreen";
+import ReviewFormScreen from "../screens/reviews/ReviewFormScreen";
+import VenueReviewsScreen from "../screens/reviews/VenueReviewsScreen";
 import LoadingView from "../components/LoadingView";
 import CoupleTabs from "./CoupleTabs";
 import OwnerTabs from "./OwnerTabs";
@@ -57,11 +59,17 @@ const RootNavigator = () => {
                     <Stack.Group>
                         <Stack.Screen name="CoupleHome" component={CoupleTabs} options={{ headerShown: false }} />
                         <Stack.Screen name="BookingRequest" component={BookingRequestScreen} options={{ title: "Request to book" }} />
+                        <Stack.Screen name="ReviewForm" component={ReviewFormScreen} options={{ title: "Write a review" }} />
                     </Stack.Group>
                 )}
 
                 <Stack.Screen name="VenueDetails" component={VenueDetailsScreen} options={{ title: "" }} />
                 <Stack.Screen name="VenueTour" component={VenueTourScreen} options={{ title: "Virtual tour" }} />
+                <Stack.Screen
+                    name="VenueReviews"
+                    component={VenueReviewsScreen}
+                    options={({ route }) => ({ title: route.params?.name ? `Reviews · ${route.params.name}` : "Reviews" })}
+                />
             </Stack.Navigator>
         </NavigationContainer>
     );

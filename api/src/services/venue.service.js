@@ -296,7 +296,7 @@ const deleteVenue = async (id, user) => {
     // Checked and deleted in one transaction, with the venue locked, so no
     // request can arrive in between.
     await withTransaction(async (client) => {
-        await venueRepository.lockForDelete(id, client);
+        await venueRepository.lock(id, client);
         const active = await bookingRequestRepository.countActiveForVenue(id, client);
         if (active > 0) {
             const one = active === 1;
@@ -323,5 +323,6 @@ module.exports = {
     assertCanManage,
     needsReview,
     keepReviewedVersion,
-    toCoupleListItem
+    toCoupleListItem,
+    canManage
 };

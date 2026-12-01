@@ -54,11 +54,12 @@ npm run dev                   # starts the API on http://localhost:3000 and rest
 
 Check it works: open http://localhost:3000/health and http://localhost:3000/api/v1/venues in a browser.
 
-Demo accounts (password `Password123!` for all three):
+Demo accounts (password `Password123!` for all of them):
 
 | Email | Role |
 |---|---|
-| `couple@demo.lb` | couple |
+| `couple@demo.lb` | couple (Rami & Lara): a past booked wedding at Cedar Garden Estate, ready to review |
+| `couple2@demo.lb` | couple (Nour & Karim): has already reviewed two venues |
 | `owner@demo.lb` | venue owner (owns the 4 demo venues) |
 | `admin@demo.lb` | admin |
 
@@ -130,6 +131,11 @@ Conventions every endpoint follows:
 | PATCH | `/booking-requests/:id/cancel` | couple who sent it | while it's `new` or `contacted` |
 | GET | `/booking-requests/received` | owner | requests for any of their venues, with the couple's name, email and phone; optional `?status=`; also returns `newCount` (unhandled, whatever the filter) for the tab badge |
 | PATCH | `/booking-requests/:id/status` | owner of the venue | `{ status: contacted / booked / declined }`, in any order; a request the couple cancelled can't be changed |
+| GET | `/venues/:id/reviews` | anyone who can see the venue | its reviews, newest first: `rating` (1–5), `comment`, `author.name`, dates. The average and count are on the venue itself (`ratingAvg`, `ratingCount`) |
+| GET | `/venues/:id/reviews/mine` | couple | `{ review, canReview, waitUntil }`: their review (or null), whether they may write one, and the date of a booked wedding still to come |
+| PUT | `/venues/:id/reviews/mine` | couple | `{ rating, comment? }` writes their review (201) or replaces it (200). A first review needs a request there marked `booked` whose wedding day has come (403 otherwise) |
+| DELETE | `/venues/:id/reviews/mine` | couple | delete their own review (204, also if there was none) |
+| DELETE | `/venues/:id/reviews/:reviewId` | admin | remove an abusive or fake review |
 | GET | `/styles`, `/amenities`, `/regions` | anyone | lists for filters and forms |
 | POST | `/amenities` | owner, admin | `{ name }` add an amenity; returns the existing one (200) if the name matches in any case, else 201 |
 | GET | `/health` (no `/api/v1`) | anyone | API and database status |
@@ -138,6 +144,8 @@ Conventions every endpoint follows:
 | GET | `/viewer/#{tour}` (no `/api/v1`) | anyone | the 360° tour page the app opens in a WebView |
 
 **Booking requests (no calendar):** a couple picks a date and fills in a form (guests, budget, phone, how to reach them, a message). There's no availability calendar and no double-booking check: the venue's team contacts the couple privately, arranges everything outside the app, and only records how it went (`new` → `contacted` → `booked` or `declined`; the couple can cancel while it's open). The couple follows it in the Bookings tab; owners handle them in the Requests tab, which can call, WhatsApp or email the couple directly. Every status change is written to `booking_status_history`. Someone else's request answers 404, so request ids can't be probed.
+
+**Reviews:** a couple may review a venue once a request there was marked `booked` and the wedding day has come (Lebanon's date), one review per couple per venue, which they can edit or delete. Every change recomputes `venues.rating_avg` / `rating_count` from the reviews in the same transaction, with the venue's row locked, so two reviews saved at once can't leave a wrong average. For demos, `npm run db:seed` adds past booked weddings: `couple2@demo.lb` (Nour & Karim) has reviewed Cedar Garden Estate and Batroun Shore Club, and `couple@demo.lb` can write a review for Cedar Garden Estate. This step also runs on databases seeded earlier and never adds anything twice.
 
 **Review rule:** anything new that couples would see goes to an admin first. When an owner (not an admin) edits the details, uploads a photo or 360° room, or renames a room of an approved or rejected venue, it goes back to `pending` in the same transaction, and the app says so before they save. Deleting media, changing the order or cover, and placing tour arrows only rearrange content an admin has already seen, so they don't.
 
@@ -159,16 +167,16 @@ This is the same content-based approach the recommendation engine will use. Run 
 
 ## Adding a module
 
-Booking requests are a complete example to copy (`bookingRequest.*` in each folder of `api/src/`). Take **reviews** as the next one:
+Reviews and booking requests are complete examples to copy (`review.*` and `bookingRequest.*` in each folder of `api/src/`). Each module has:
 
-1. **Validator** `api/src/validators/review.validator.js`: return a list of messages (rating 1–5, comment length...).
-2. **Repository** `api/src/repositories/review.repository.js`: SQL only, `$1` placeholders, functions take an optional `db` so they can run inside a transaction.
-3. **Service** `api/src/services/review.service.js`: rules and permissions. For reviews: only a couple with a `booked` request for that venue may review it; save the review and update `venues.rating_avg` / `rating_count` in one `withTransaction`; turn the unique-index error (`23505`, one review per couple per venue) into a `conflict(...)`.
-4. **Controller** `api/src/controllers/review.controller.js`: thin, like `bookingRequest.controller.js`.
-5. **Route** `api/src/routes/review.route.js`, then mount it in `api/src/routes/index.js`.
-6. **App**: add `mobile/src/api/reviewApi.js`, a hook in `mobile/src/hooks/`, and the screen.
+1. **Validator** in `api/src/validators/`: returns a list of messages; an empty list means valid.
+2. **Repository** in `api/src/repositories/`: SQL only, `$1` placeholders, functions take a `db` so they can run inside a transaction.
+3. **Service** in `api/src/services/`: rules and permissions; changes that touch several rows run in one `withTransaction`.
+4. **Controller** in `api/src/controllers/`: thin, reads the request and sends the answer.
+5. **Route** in `api/src/routes/`, mounted in `api/src/routes/index.js`.
+6. **App**: an API file in `mobile/src/api/`, a hook in `mobile/src/hooks/`, and the screens.
 
-Built: accounts, venues with review, describe-your-venue search, photos and 360° tours, favorites, booking requests. Still to build: reviews (only after a booked request), notifications (e.g. tell the owner about a new request), Gaussian splat tours, admin review of owner-added amenities. The couple's "For You" tab and the owner's "Blocked dates" tab were removed: the describe-your-venue search covers recommendations, and venues arrange dates privately.
+Built: accounts, venues with admin review, describe-your-venue search, photos and 360° tours, favorites, booking requests, couples' reviews. Still to build: notifications (e.g. tell the owner about a new request), Gaussian splat tours, admin review of owner-added amenities. The couple's "For You" tab and the owner's "Blocked dates" tab were removed: the describe-your-venue search covers recommendations, and venues arrange dates privately.
 
 ## Changes from the original ERD
 
@@ -184,7 +192,7 @@ The migrations fix gaps between the ERD and the system design document. Update t
 | `venue_availability` | **new**: owner-blocked dates (not used by the app: venues arrange dates privately with the couple) |
 | `bookings` | added `notes`, `updated_at`; partial unique index stops two confirmed bookings for the same venue and date |
 | `booking_status_history` | **new**: audit trail of status changes |
-| `reviews` | one review per couple per venue (unique `user_id, venue_id`) |
+| `reviews` | one review per couple per venue (unique `user_id, venue_id`); migration 014 added `updated_at`, no blank comments (NULL instead), and an index for the newest-first list |
 | `favorites` | **new** |
 | `user_preferences` | one row per user; added `region`, `updated_at`; free-text `preferred_style` replaced by the `user_preference_styles` bridge table to `style_tags` |
 | `venue_media` (migration 010) | added `title` (the room name; required for `360` media) |

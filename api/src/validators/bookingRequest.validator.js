@@ -1,10 +1,6 @@
-const {
-    BOOKING_STATUS,
-    CONTACT_METHODS,
-    OWNER_BOOKING_STATUSES,
-    APP_TIMEZONE
-} = require("../config/constants");
+const { BOOKING_STATUS, CONTACT_METHODS, OWNER_BOOKING_STATUSES } = require("../config/constants");
 const { isMissing, isText, isWholeNumber, isUuid } = require("../utils/validation");
+const { todayInLebanon } = require("../utils/dates");
 
 const MAX_GUESTS = 10000;
 const MAX_BUDGET = 10000000; // USD, same ceiling as venue prices
@@ -12,10 +8,6 @@ const MAX_YEARS_AHEAD = 5;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // digits with the usual separators: "+961 3 123 456", "03-123456", "(03) 123456"
 const PHONE_PATTERN = /^\+?[\d\s()-]+$/;
-
-// Today's date in Lebanon as "YYYY-MM-DD" (en-CA formats dates that way).
-const todayInLebanon = (now = new Date()) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIMEZONE }).format(now);
 
 // A real calendar day ("2027-02-30" is not), as "YYYY-MM-DD".
 const isCalendarDate = (value) => {

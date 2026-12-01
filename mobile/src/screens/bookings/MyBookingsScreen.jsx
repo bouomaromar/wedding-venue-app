@@ -11,7 +11,7 @@ import useAsyncAction from "../../hooks/useAsyncAction";
 import { cancelBookingRequest } from "../../api/bookingApi";
 import confirm from "../../utils/confirm";
 import mediaUrl from "../../utils/mediaUrl";
-import { formatDayShort, formatSentDate } from "../../utils/dates";
+import { formatDayShort, formatSentDate, todayIso } from "../../utils/dates";
 import { colors, formatPrice, radius, spacing, typography } from "../../theme";
 
 const METHOD_WORDS = { call: "a phone call", whatsapp: "WhatsApp", email: "email" };
@@ -20,13 +20,18 @@ const METHOD_WORDS = { call: "a phone call", whatsapp: "WhatsApp", email: "email
 const explain = (request) => ({
     new: `Sent. ${request.venue.name}'s team will contact you by ${METHOD_WORDS[request.contactMethod]}.`,
     contacted: "The venue got in touch. Arrange the details with them directly.",
-    booked: "Booked. Congratulations!",
+    booked: canReview(request)
+        ? "Booked. We hope it was a wonderful day!"
+        : "Booked. Congratulations!",
     declined: "The venue can't take this one. Try another venue, or send a new request with another date.",
     cancelled: "You cancelled this request."
 }[request.status]);
 
 // "New" means new to the venue; to the couple it's a request they've sent
 const COUPLE_LABELS = { new: "Sent" };
+
+// reviews open once a booked wedding day has come (the API checks this too)
+const canReview = (request) => request.status === "booked" && request.eventDate <= todayIso();
 
 const isOpen = (status) => status === "new" || status === "contacted";
 
@@ -92,6 +97,15 @@ const MyBookingsScreen = ({ navigation }) => {
                     <Text style={styles.explain}>{explain(item)}</Text>
                     <Text style={styles.sent}>Sent {formatSentDate(item.createdAt)}</Text>
 
+                    {canReview(item) && (
+                        <Button
+                            title="Write or edit your review"
+                            variant="secondary"
+                            onPress={() => navigation.navigate("ReviewForm", { venueId: item.venue.id, venueName: item.venue.name })}
+                            style={styles.review}
+                        />
+                    )}
+
                     {isOpen(item.status) && (
                         <Button
                             title="Cancel request"
@@ -142,6 +156,7 @@ const styles = StyleSheet.create({
     explain: { ...typography.caption, lineHeight: 19, marginTop: spacing.xs },
     sent: { fontSize: 12, color: colors.textMuted, marginTop: spacing.xs },
     cancel: { alignSelf: "flex-start", marginTop: spacing.xs },
+    review: { marginTop: spacing.md },
     footer: { marginVertical: spacing.lg }
 });
 

@@ -79,6 +79,22 @@ const demoVenues = [
     }
 ];
 
+// Past weddings the demo venues booked, so reviews can be shown in a demo:
+// reviews open once a booked wedding day has come. Rami & Lara's has no review
+// yet (write one live); Nour & Karim already reviewed theirs.
+const demoReviewCouple = { name: "Nour & Karim", email: "couple2@demo.lb", role: ROLES.COUPLE };
+const pastWeddings = [
+    { email: "couple@demo.lb", venue: "Cedar Garden Estate", date: "2026-09-19", guests: 280, budget: 30000 },
+    {
+        email: "couple2@demo.lb", venue: "Cedar Garden Estate", date: "2026-06-13", guests: 350, budget: 38000,
+        review: { rating: 5, comment: "The olive trees at sunset were magical, and the team handled everything. Our guests still talk about it." }
+    },
+    {
+        email: "couple2@demo.lb", venue: "Batroun Shore Club", date: "2025-08-23", guests: 150, budget: 22000,
+        review: { rating: 4, comment: "Beautiful sunset ceremony by the sea. Parking was a bit tight." }
+    }
+];
+
 const runSqlSeeds = async () => {
     const files = fs.readdirSync(SEEDS_DIR).filter((file) => file.endsWith(".sql")).sort();
 
@@ -154,6 +170,77 @@ const seedDemoData = async () => {
     console.log(`  demo logins: ${demoUsers.map((user) => user.email).join(", ")} / password: ${DEMO_PASSWORD}`);
 };
 
+// Runs every time, also on databases seeded before reviews existed; each part
+// is skipped if it's already there, so running the seed again adds nothing.
+const seedDemoReviews = async () => {
+    const passwordHash = await bcrypt.hash(DEMO_PASSWORD, SALT_ROUNDS);
+    let added = 0;
+
+    await withTransaction(async (client) => {
+        await client.query(
+            `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (email) DO NOTHING`,
+            [demoReviewCouple.name, demoReviewCouple.email, passwordHash, demoReviewCouple.role]
+        );
+
+        for (const wedding of pastWeddings) {
+            const found = await client.query(
+                `SELECT u.id AS "userId", v.id AS "venueId", vo.user_id AS "ownerUserId"
+                 FROM users u, venues v JOIN venue_owners vo ON vo.id = v.owner_id
+                 WHERE u.email = $1 AND v.name = $2`,
+                [wedding.email, wedding.venue]
+            );
+            const ids = found.rows[0];
+            if (!ids) {
+                console.log(`  skipped a past wedding at "${wedding.venue}" (venue or couple not found)`);
+                continue;
+            }
+
+            const exists = await client.query(
+                "SELECT 1 FROM bookings WHERE user_id = $1 AND venue_id = $2 AND event_date = $3",
+                [ids.userId, ids.venueId, wedding.date]
+            );
+            if (exists.rowCount === 0) {
+                const booking = await client.query(
+                    `INSERT INTO bookings (user_id, venue_id, event_date, guest_count, budget, contact_phone, contact_method, status)
+                     VALUES ($1, $2, $3, $4, $5, '+961 3 000 001', 'whatsapp', 'booked')
+                     RETURNING id`,
+                    [ids.userId, ids.venueId, wedding.date, wedding.guests, wedding.budget]
+                );
+                await client.query(
+                    `INSERT INTO booking_status_history (booking_id, from_status, to_status, changed_by)
+                     VALUES ($1, NULL, 'new', $2), ($1, 'new', 'booked', $3)`,
+                    [booking.rows[0].id, ids.userId, ids.ownerUserId]
+                );
+                added += 1;
+            }
+
+            if (wedding.review) {
+                const review = await client.query(
+                    `INSERT INTO reviews (user_id, venue_id, rating, comment) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (user_id, venue_id) DO NOTHING
+                     RETURNING id`,
+                    [ids.userId, ids.venueId, wedding.review.rating, wedding.review.comment]
+                );
+                added += review.rowCount;
+            }
+
+            // same calculation as reviewRepository.refreshVenueRating
+            await client.query(
+                `UPDATE venues SET
+                    rating_avg = COALESCE((SELECT ROUND(AVG(rating), 2) FROM reviews WHERE venue_id = $1), 0),
+                    rating_count = (SELECT COUNT(*) FROM reviews WHERE venue_id = $1)
+                 WHERE id = $1`,
+                [ids.venueId]
+            );
+        }
+    });
+
+    console.log(added > 0
+        ? `  added ${added} demo past weddings / reviews (couple2@demo.lb has reviews; couple@demo.lb can write one for Cedar Garden Estate)`
+        : "  demo past weddings and reviews already present");
+};
+
 const main = async () => {
     if (env.nodeEnv === "production") {
         console.error("Refusing to seed demo data into production");
@@ -165,6 +252,7 @@ const main = async () => {
         console.log("Seeding...");
         await runSqlSeeds();
         await seedDemoData();
+        await seedDemoReviews();
         console.log("Done.");
     } catch (error) {
         console.error(`Seeding failed: ${error.message}`);

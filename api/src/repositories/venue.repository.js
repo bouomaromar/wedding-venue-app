@@ -303,9 +303,10 @@ const saveReviewedSnapshot = async (id, snapshot, { onlyIfMissing = false } = {}
     );
 };
 
-// Locks the venue's row until the transaction ends, so nothing (e.g. a new
-// booking request) can attach to it while it's being checked and deleted.
-const lockForDelete = async (id, db) => {
+// Locks the venue's row until the transaction ends. Used so nothing (e.g. a
+// new booking request) attaches to a venue while it's checked and deleted, and
+// so two reviews saved at once can't overwrite each other's rating average.
+const lock = async (id, db) => {
     await db.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [id]);
 };
 
@@ -327,6 +328,6 @@ module.exports = {
     setAmenities,
     updateModeration,
     saveReviewedSnapshot,
-    lockForDelete,
+    lock,
     remove
 };

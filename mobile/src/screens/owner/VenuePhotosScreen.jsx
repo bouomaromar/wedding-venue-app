@@ -5,6 +5,7 @@ import Button from "../../components/Button";
 import ErrorMessage from "../../components/ErrorMessage";
 import LoadingView from "../../components/LoadingView";
 import EmptyState from "../../components/EmptyState";
+import ReviewNotice from "../../components/ReviewNotice";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { useVenue } from "../../hooks/useVenues";
 import * as venueApi from "../../api/venueApi";
@@ -44,15 +45,19 @@ const VenuePhotosScreen = ({ route, navigation }) => {
             venueId={id}
             venueName={venue?.name ?? name}
             initialMedia={venue.media}
+            initialStatus={venue.status}
             justCreated={justCreated}
             onDone={() => navigation.goBack()}
         />
     );
 };
 
-const PhotoManager = ({ venueId, venueName, initialMedia, justCreated, onDone }) => {
+const PhotoManager = ({ venueId, venueName, initialMedia, initialStatus, justCreated, onDone }) => {
     // every API call answers with the full, ordered list, so it replaces this state
     const [media, setMedia] = useState(initialMedia);
+    // a new photo sends an approved or rejected venue back for review (the API
+    // does that); kept here so the notice stops warning once it has happened
+    const [status, setStatus] = useState(initialStatus);
     const [error, setError] = useState("");
     const [progress, setProgress] = useState(null); // e.g. { done: 1, total: 4 }
     const { run, pending } = useAsyncAction(setError);
@@ -89,6 +94,9 @@ const PhotoManager = ({ venueId, venueName, initialMedia, justCreated, onDone })
             throw new Error(`${uploadError.message}${note}`);
         } finally {
             setProgress(null);
+            if (uploaded > 0) {
+                setStatus("pending");
+            }
         }
     });
 
@@ -116,6 +124,7 @@ const PhotoManager = ({ venueId, venueName, initialMedia, justCreated, onDone })
             <Text style={styles.hint}>
                 The first photo is the cover couples see in search results. Up to {MAX_PHOTOS} photos.
             </Text>
+            <ReviewNotice status={status} action="Adding photos" style={styles.hint} />
             <ErrorMessage message={error} />
             <Button
                 title={progress ? `Uploading ${progress.done + 1} of ${progress.total}…` : "Add photos"}

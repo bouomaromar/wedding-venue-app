@@ -7,6 +7,7 @@ import FieldError from "../../components/FieldError";
 import Button from "../../components/Button";
 import ErrorMessage from "../../components/ErrorMessage";
 import LoadingView from "../../components/LoadingView";
+import ReviewNotice from "../../components/ReviewNotice";
 import useForm from "../../hooks/useForm";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { useVenueFormData } from "../../hooks/useVenues";
@@ -64,13 +65,6 @@ const VenueFormScreen = ({ route, navigation }) => {
             }}
         />
     );
-};
-
-// Shown above "Save changes": an owner's real changes to a reviewed venue send
-// it back to an admin (the API decides; this just says so up front).
-const REVIEW_NOTES = {
-    approved: "Saving changes sends this venue back for review. Couples won't see it until an admin approves it again.",
-    rejected: "Saving your changes sends this venue for review again."
 };
 
 const VenueForm = ({ venueId, initialValues, venueStatus, options, onSaved }) => {
@@ -222,7 +216,7 @@ const VenueForm = ({ venueId, initialValues, venueStatus, options, onSaved }) =>
             <View style={styles.footer}>
                 {/* field problems first; otherwise whatever the API answered */}
                 <ErrorMessage message={hasFieldErrors ? "Please fix the fields marked in red." : error} />
-                {REVIEW_NOTES[venueStatus] ? <Text style={styles.reviewNote}>{REVIEW_NOTES[venueStatus]}</Text> : null}
+                <ReviewNotice status={venueStatus} action="Saving changes" style={styles.reviewNote} />
                 <Button title={venueId ? "Save changes" : "Save and add photos"} onPress={handleSave} loading={pending} />
             </View>
         </FormLayout>
@@ -286,7 +280,7 @@ const styles = StyleSheet.create({
     switchHint: { ...typography.caption, lineHeight: 18, marginTop: 2 },
     description: { marginBottom: spacing.lg },
     footer: { marginTop: spacing.xl, marginBottom: spacing.xxl },
-    reviewNote: { ...typography.caption, lineHeight: 20, marginBottom: spacing.md },
+    reviewNote: { marginBottom: spacing.md },
     addAmenity: { marginTop: spacing.md },
     addRow: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm },
     addInput: { flex: 1 },

@@ -198,14 +198,17 @@ const AdminActions = ({ venue, onModerate, pending, error }) => {
     const [reason, setReason] = useState("");
     const [reasonError, setReasonError] = useState("");
 
-    const confirmReject = () => {
+    const confirmReject = async () => {
         if (reason.trim().length < MIN_REASON) {
             setReasonError("Tell the owner what to fix (at least 5 characters)");
             return;
         }
-        onModerate({ status: "rejected", reason: reason.trim() });
-        setRejecting(false);
-        setReason("");
+        // close the box only once the rejection is saved; if it fails (e.g. no
+        // Wi-Fi), the reason stays so the admin can just tap again
+        if (await onModerate({ status: "rejected", reason: reason.trim() })) {
+            setRejecting(false);
+            setReason("");
+        }
     };
 
     return (

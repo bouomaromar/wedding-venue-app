@@ -6,6 +6,7 @@ import ErrorMessage from "../../components/ErrorMessage";
 import LoadingView from "../../components/LoadingView";
 import EmptyState from "../../components/EmptyState";
 import TextField from "../../components/TextField";
+import ReviewNotice from "../../components/ReviewNotice";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { useVenue } from "../../hooks/useVenues";
 import * as venueApi from "../../api/venueApi";
@@ -54,15 +55,19 @@ const VenueTourEditScreen = ({ route, navigation }) => {
             venueId={id}
             venueName={venue?.name ?? name}
             initialMedia={venue.media}
+            initialStatus={venue.status}
             onPreview={() => navigation.navigate("VenueTour", { id, name: venue?.name ?? name })}
             onConnect={() => navigation.navigate("VenueTourArrows", { id, name: venue?.name ?? name })}
         />
     );
 };
 
-const TourManager = ({ venueId, venueName, initialMedia, onPreview, onConnect }) => {
+const TourManager = ({ venueId, venueName, initialMedia, initialStatus, onPreview, onConnect }) => {
     // every API call answers with the full, ordered media list, so it replaces this state
     const [media, setMedia] = useState(initialMedia);
+    // a new room or room name sends an approved or rejected venue back for
+    // review (the API does that); kept here so the notice stops warning after
+    const [status, setStatus] = useState(initialStatus);
     const [newTitle, setNewTitle] = useState("");
     const [editingId, setEditingId] = useState(null);
     const [error, setError] = useState("");
@@ -104,6 +109,7 @@ const TourManager = ({ venueId, venueName, initialMedia, onPreview, onConnect })
             title
         ));
         setNewTitle("");
+        setStatus("pending");
     });
 
     const handleRename = (room, nextTitle) => run(async () => {
@@ -113,6 +119,7 @@ const TourManager = ({ venueId, venueName, initialMedia, onPreview, onConnect })
         }
         if (trimmed !== room.title) {
             setMedia(await venueApi.renameVenueMedia(venueId, room.id, trimmed));
+            setStatus("pending");
         }
         setEditingId(null);
     });
@@ -139,6 +146,7 @@ const TourManager = ({ venueId, venueName, initialMedia, onPreview, onConnect })
                 A 360° photo is twice as wide as it is tall; take it with a 360° camera. Up to {MAX_ROOMS} rooms.
             </Text>
 
+            <ReviewNotice status={status} action="Adding or renaming rooms" style={styles.hint} />
             <ErrorMessage message={error} />
 
             {remaining > 0 ? (

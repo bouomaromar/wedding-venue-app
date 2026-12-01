@@ -210,6 +210,17 @@ const update = async (id, venue, { sendForReview = false } = {}, db = pool) => {
     return result.rows[0]?.id;
 };
 
+// An owner added content couples would see (a photo, a 360° room, a new room
+// name) to an approved or rejected venue: back to "pending" until an admin
+// looks again, like an edit of its details. Already-pending venues are left as they are.
+const sendForReview = async (id, db = pool) => {
+    await db.query(
+        `UPDATE venues SET status = 'pending', rejection_reason = NULL, updated_at = now()
+         WHERE id = $1 AND status <> 'pending'`,
+        [id]
+    );
+};
+
 // Replace the venue's tags with exactly this list.
 const setStyles = async (venueId, styleIds, db = pool) => {
     await db.query("DELETE FROM venue_styles WHERE venue_id = $1", [venueId]);
@@ -267,6 +278,7 @@ module.exports = {
     findOwnership,
     create,
     update,
+    sendForReview,
     setStyles,
     setAmenities,
     updateModeration,

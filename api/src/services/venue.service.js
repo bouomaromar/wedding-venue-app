@@ -83,6 +83,10 @@ const assertCanManage = async (id, user) => {
     return venue;
 };
 
+// An owner's (not an admin's) changes to an approved or rejected venue go to
+// an admin before couples see them. `venue` needs `status` (findOwnership has it).
+const needsReview = (venue, user) => user.role === ROLES.OWNER && venue.status !== "pending";
+
 const saveTags = async (venueId, { styleIds, amenityIds }, client) => {
     if (styleIds) {
         await venueRepository.setStyles(venueId, styleIds, client);
@@ -211,9 +215,7 @@ const updateVenue = async (id, data, user) => {
     const venue = await assertCanManage(id, user);
     const current = await venueRepository.findById(id);
 
-    const sendForReview = user.role === ROLES.OWNER
-        && venue.status !== "pending"
-        && hasChanges(current, data);
+    const sendForReview = needsReview(venue, user) && hasChanges(current, data);
 
     try {
         await withTransaction(async (client) => {
@@ -264,5 +266,6 @@ module.exports = {
     updateVenue,
     moderateVenue,
     deleteVenue,
-    assertCanManage
+    assertCanManage,
+    needsReview
 };

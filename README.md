@@ -116,9 +116,9 @@ Conventions every endpoint follows:
 | PUT | `/venues/:id` | owner of it, admin | update; `styleIds` / `amenityIds` replace the lists when sent. When the **owner** really changes an approved or rejected venue it goes back to `pending` for review (a save with no changes doesn't) |
 | PATCH | `/venues/:id/status` | admin | `{ status, isFeatured, reason }` approve / reject / feature; rejecting needs a `reason` (5–500 chars) that the owner sees |
 | DELETE | `/venues/:id` | owner of it, admin | refused with 409 while the venue has bookings |
-| POST | `/venues/:id/media` | owner of it, admin | upload one file (multipart field `file`, max 10 MB). Optional field `type`: `photo` (default; JPEG/PNG/WebP/HEIC, 20 per venue) or `360` (a room of the virtual tour; needs field `title`, JPEG/PNG/WebP, 2:1 shape, at least 2000 px wide, 10 per venue). Returns the venue's media list |
+| POST | `/venues/:id/media` | owner of it, admin | upload one file (multipart field `file`, max 10 MB). Optional field `type`: `photo` (default; JPEG/PNG/WebP/HEIC, 20 per venue) or `360` (a room of the virtual tour; needs field `title`, JPEG/PNG/WebP, 2:1 shape, at least 2000 px wide, 10 per venue). Returns the venue's media list. An **owner's** upload sends an approved or rejected venue back to `pending` |
 | PUT | `/venues/:id/media/order` | owner of it, admin | `{ mediaIds }` in the new order; the first photo is the cover, the first 360° photo is where the tour starts |
-| PATCH | `/venues/:id/media/:mediaId` | owner of it, admin | `{ title }`: rename a 360° room |
+| PATCH | `/venues/:id/media/:mediaId` | owner of it, admin | `{ title }`: rename a 360° room. An **owner's** new name sends an approved or rejected venue back to `pending` (the same name again doesn't) |
 | POST | `/venues/:id/tour-links` | owner of it, admin | `{ fromMediaId, toMediaId, yaw, pitch }` (radians): an arrow in one 360° room that walks to another; placing it again moves it; max 6 per room. Returns all the venue's arrows |
 | DELETE | `/venues/:id/tour-links/:linkId` | owner of it, admin | remove an arrow |
 | DELETE | `/venues/:id/media/:mediaId` | owner of it, admin | delete a photo or room and its file |
@@ -128,6 +128,8 @@ Conventions every endpoint follows:
 | GET | `/uploads/...` (no `/api/v1`) | anyone | uploaded photo files |
 
 | GET | `/viewer/#{tour}` (no `/api/v1`) | anyone | the 360° tour page the app opens in a WebView |
+
+**Review rule:** anything new that couples would see goes to an admin first. When an owner (not an admin) edits the details, uploads a photo or 360° room, or renames a room of an approved or rejected venue, it goes back to `pending` in the same transaction, and the app says so before they save. Deleting media, changing the order or cover, and placing tour arrows only rearrange content an admin has already seen, so they don't.
 
 **360° tours:** `api/public/viewer/` is a small web page built on [Photo Sphere Viewer](https://photo-sphere-viewer.js.org) (MIT). The app passes the rooms and arrows in the address after `#` (format at the top of `viewer.js`). In **tour** mode (Virtual Tour plugin) couples look around, tap arrows on the floor to walk from room to room, open a strip of rooms to jump anywhere, zoom, and look around by moving the phone. In **edit** mode the owner sees a crosshair and a "Place arrow here" button, and existing arrows as labels; the page tells the app what was tapped (`place`, `link-tap`) and the app saves it through the API. Venue details include the arrows as `tourLinks`. The libraries are served from `node_modules`, so the page needs no internet access. Next steps: VR headset mode, a floor-plan mini-map, then Gaussian-splat 3D tours with Spark.
 

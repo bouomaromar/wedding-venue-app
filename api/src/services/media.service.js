@@ -1,5 +1,7 @@
+const { withTransaction } = require("../config/db");
 const mediaRepository = require("../repositories/media.repository");
-const { assertCanManage } = require("./venue.service");
+const venueRepository = require("../repositories/venue.repository");
+const { assertCanManage, needsReview } = require("./venue.service");
 const storage = require("../storage");
 const { imageSize } = require("image-size");
 const detectImageType = require("../utils/imageType");
@@ -42,13 +44,19 @@ const checkPanorama = (buffer, extension) => {
 
 // Every function first checks the caller owns the venue (or is an admin),
 // using the same check as editing the venue itself.
+//
+// Moderation: a new photo, a new 360° room or a new room name is content
+// couples would see, so when an owner adds one to an approved or rejected
+// venue, the venue goes back to "pending" in the same transaction (same rule
+// as editing its details). Deleting, reordering and tour arrows only rearrange
+// content an admin has already seen, so they don't.
 
 const listMedia = (venueId) => mediaRepository.findByVenue(venueId);
 
 // Uploads a normal photo (type "photo") or a 360° room panorama (type "360",
 // which needs a room name: `title`).
 const uploadMedia = async (venueId, file, { type, title }, user) => {
-    await assertCanManage(venueId, user);
+    const venue = await assertCanManage(venueId, user);
 
     const extension = detectImageType(file.buffer);
     if (!extension) {
@@ -69,7 +77,12 @@ const uploadMedia = async (venueId, file, { type, title }, user) => {
     const url = await storage.save({ buffer: file.buffer, folder: `venues/${venueId}`, extension });
 
     try {
-        await mediaRepository.create({ venueId, type, url, title: type === "360" ? title : null });
+        await withTransaction(async (client) => {
+            await mediaRepository.create({ venueId, type, url, title: type === "360" ? title : null }, client);
+            if (needsReview(venue, user)) {
+                await venueRepository.sendForReview(venueId, client);
+            }
+        });
     } catch (error) {
         // don't leave a file on disk that nothing points to
         await storage.remove(url);
@@ -81,12 +94,24 @@ const uploadMedia = async (venueId, file, { type, title }, user) => {
 
 // Renames a tour room (or captions a photo).
 const renameMedia = async (venueId, mediaId, title, user) => {
-    await assertCanManage(venueId, user);
+    const venue = await assertCanManage(venueId, user);
 
-    const updated = isUuid(mediaId) ? await mediaRepository.updateTitle(venueId, mediaId, title) : null;
-    if (!updated) {
+    const media = await listMedia(venueId);
+    const item = isUuid(mediaId) ? media.find((entry) => entry.id === mediaId) : null;
+    if (!item) {
         throw notFound("Photo not found");
     }
+    // saving the same name again changes nothing, so it doesn't need a review
+    if (item.title === title) {
+        return media;
+    }
+
+    await withTransaction(async (client) => {
+        await mediaRepository.updateTitle(venueId, mediaId, title, client);
+        if (needsReview(venue, user)) {
+            await venueRepository.sendForReview(venueId, client);
+        }
+    });
     return listMedia(venueId);
 };
 

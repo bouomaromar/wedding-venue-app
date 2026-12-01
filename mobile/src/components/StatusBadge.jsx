@@ -15,12 +15,15 @@ const STATUS_STYLES = {
     cancelled: { label: "Cancelled", color: colors.textMuted, background: colors.chip }
 };
 
-const StatusBadge = ({ status }) => {
+// `labels` renames a status for one audience, keeping its colours: a request
+// is "New" to the venue's owner but "Sent" to the couple who sent it.
+const StatusBadge = ({ status, labels }) => {
     const look = STATUS_STYLES[status] ?? { label: status, color: colors.textMuted, background: colors.chip };
+    const label = labels?.[status] ?? look.label;
 
     return (
         <View style={[styles.badge, { backgroundColor: look.background }]}>
-            <Text style={[styles.label, { color: look.color }]}>{look.label}</Text>
+            <Text style={[styles.label, { color: look.color }]}>{label}</Text>
         </View>
     );
 };

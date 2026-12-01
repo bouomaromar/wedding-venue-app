@@ -25,6 +25,9 @@ const explain = (request) => ({
     cancelled: "You cancelled this request."
 }[request.status]);
 
+// "New" means new to the venue; to the couple it's a request they've sent
+const COUPLE_LABELS = { new: "Sent" };
+
 const isOpen = (status) => status === "new" || status === "contacted";
 
 // The couple's booking requests and how each one is going.
@@ -80,7 +83,7 @@ const MyBookingsScreen = ({ navigation }) => {
                             <Text style={styles.venueName} numberOfLines={1}>{item.venue.name}</Text>
                             <Text style={typography.caption}>{item.venue.region}</Text>
                         </View>
-                        <StatusBadge status={item.status} />
+                        <StatusBadge status={item.status} labels={COUPLE_LABELS} />
                     </Pressable>
 
                     <Text style={styles.details}>

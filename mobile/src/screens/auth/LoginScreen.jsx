@@ -20,8 +20,19 @@ const LoginScreen = ({ navigation }) => {
             setError("Enter your email and password");
             return;
         }
-        // on success the navigator switches to the signed-in tabs by itself
-        run(() => login(form.email, form.password));
+        // on success the navigator switches to the signed-in tabs by itself.
+        // Right password but the email isn't confirmed yet: go enter the code
+        // (a fresh one is sent, as the first may have expired).
+        run(async () => {
+            try {
+                await login(form.email, form.password);
+            } catch (loginError) {
+                if (loginError.code !== "EMAIL_NOT_VERIFIED") {
+                    throw loginError;
+                }
+                navigation.navigate("VerifyEmail", { email: form.email.trim().toLowerCase(), sendNewCode: true });
+            }
+        });
     };
 
     return (

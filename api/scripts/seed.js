@@ -125,8 +125,8 @@ const seedDemoData = async () => {
         const userIds = {};
         for (const user of demoUsers) {
             const result = await client.query(
-                `INSERT INTO users (name, email, phone, password_hash, role)
-                 VALUES ($1, $2, $3, $4, $5)
+                `INSERT INTO users (name, email, phone, password_hash, role, email_verified_at)
+                 VALUES ($1, $2, $3, $4, $5, now())
                  RETURNING id`,
                 [user.name, user.email, user.phone ?? null, passwordHash, user.role]
             );
@@ -186,7 +186,7 @@ const seedDemoReviews = async () => {
 
     await withTransaction(async (client) => {
         await client.query(
-            `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)
+            `INSERT INTO users (name, email, password_hash, role, email_verified_at) VALUES ($1, $2, $3, $4, now())
              ON CONFLICT (email) DO NOTHING`,
             [demoReviewCouple.name, demoReviewCouple.email, passwordHash, demoReviewCouple.role]
         );

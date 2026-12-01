@@ -53,10 +53,18 @@ const AuthProvider = ({ children }) => {
         setUser(signedIn);
     }, []);
 
+    // Creates the account; nobody is signed in until the email is confirmed.
+    // Resolves to { email, emailSent } for the code screen.
     const register = useCallback(async (data) => {
-        const { user: created, accessToken, refreshToken } = await authApi.register(data);
+        const { email, emailSent } = await authApi.register(data);
+        return { email, emailSent };
+    }, []);
+
+    // The right code signs the new account in (like login).
+    const verifyEmail = useCallback(async (email, code) => {
+        const { user: verified, accessToken, refreshToken } = await authApi.verifyEmail(email.trim(), code);
         await saveTokens({ accessToken, refreshToken });
-        setUser(created);
+        setUser(verified);
     }, []);
 
     const logout = useCallback(async () => {
@@ -73,8 +81,8 @@ const AuthProvider = ({ children }) => {
     }, []);
 
     const value = useMemo(
-        () => ({ user, loading, login, register, logout }),
-        [user, loading, login, register, logout]
+        () => ({ user, loading, login, register, verifyEmail, logout }),
+        [user, loading, login, register, verifyEmail, logout]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

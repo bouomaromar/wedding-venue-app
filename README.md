@@ -104,8 +104,10 @@ Conventions every endpoint follows:
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| POST | `/auth/register` | anyone | sign up as `couple` (default) or `owner` (needs `companyName`) |
-| POST | `/auth/login` | anyone | returns `{ user, accessToken, refreshToken }` |
+| POST | `/auth/register` | anyone | sign up as `couple` (default) or `owner` (needs `companyName`). Emails a 6-digit code and answers `{ verificationRequired: true, email, emailSent }`, with no session yet. An email that's already confirmed gives 409; one that was signed up but never confirmed is replaced (so a stranger can't keep the real owner out) |
+| POST | `/auth/verify-email` | anyone | `{ email, code }`: the right code confirms the email and signs in (answers like login). Codes last 15 minutes and allow 5 tries |
+| POST | `/auth/resend-code` | anyone | `{ email }`: a new code, at most one a minute; same answer whether or not the email has an account |
+| POST | `/auth/login` | anyone | returns `{ user, accessToken, refreshToken }`; an account whose email isn't confirmed gets 403 `EMAIL_NOT_VERIFIED` (only after the right password) |
 | POST | `/auth/refresh` | anyone | `{ refreshToken }` → new token pair |
 | POST | `/auth/logout` | anyone | `{ refreshToken }` → revokes it |
 | GET | `/auth/me` | signed in | current user (+ `ownerProfile` for owners) |
@@ -142,6 +144,8 @@ Conventions every endpoint follows:
 | GET | `/uploads/...` (no `/api/v1`) | anyone | uploaded photo files |
 
 | GET | `/viewer/#{tour}` (no `/api/v1`) | anyone | the 360° tour page the app opens in a WebView |
+
+**Emails:** one account per email, whatever the capitals: the API lowercases emails, and the database refuses anything that isn't stored lowercase (migration 015), so `Omar@gmail.com` can't sit next to `omar@gmail.com` even if added by a script or by hand. New accounts confirm their email with a 6-digit code before they can sign in (`services/emailVerification.service.js`); accounts that existed before count as confirmed. Only an HMAC of each code is stored. Sending is set in `api/.env`: `MAIL_TRANSPORT=console` (default) prints each email in the API's terminal, so on your laptop you copy the code from there; `MAIL_TRANSPORT=smtp` really sends it through Gmail (with an App Password) or Brevo, see `.env.example`. The API refuses to start in production without real sending.
 
 **Booking requests (no calendar):** a couple picks a date and fills in a form (guests, budget, phone, how to reach them, a message). There's no availability calendar and no double-booking check: the venue's team contacts the couple privately, arranges everything outside the app, and only records how it went (`new` → `contacted` → `booked` or `declined`; the couple can cancel while it's open). The couple follows it in the Bookings tab; owners handle them in the Requests tab, which can call, WhatsApp or email the couple directly. Every status change is written to `booking_status_history`. Someone else's request answers 404, so request ids can't be probed.
 
@@ -198,6 +202,8 @@ The migrations fix gaps between the ERD and the system design document. Update t
 | `venue_media` (migration 010) | added `title` (the room name; required for `360` media) |
 | `tour_links` (migration 011) | new: arrows between 360° rooms (from, to, yaw, pitch); both rooms must belong to the same venue, and deleting a room deletes its arrows |
 | `venues` (migration 009) | added `show_price` (default true). When false, couples get "Price on request" (no numbers in any response), but the price is still used for budget filters and searches |
+| `users` (migration 015) | emails must be stored lowercase without spaces (so they're unique whatever the capitals); added `email_verified_at` (existing accounts count as verified) |
+| `email_verification_codes` (migration 015) | **new**: one live code per account, stored as an HMAC, with expiry, tries and when it was sent |
 | `bookings` (migration 013) | now **booking requests**: added `budget`, `contact_phone`, `contact_method` (call / whatsapp / email); `notes` renamed `message`; statuses `new` / `contacted` / `booked` / `declined` / `cancelled`; the one-confirmed-booking-per-date index is gone (no calendar); one open request per couple per venue; deleted with their venue |
 | `venues` (migration 012) | added `reviewed_snapshot` (JSONB): the venue as it was when last approved or rejected, so admins see what changed since |
 | `venues` (migration 008) | added `rejection_reason` (required when rejected, cleared otherwise), `reviewed_at`, `reviewed_by` |

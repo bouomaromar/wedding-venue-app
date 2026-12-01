@@ -35,6 +35,9 @@ const VenueCard = ({ venue, onPress, showStatus = false, note }) => (
 
             <Text style={typography.caption}>
                 {venue.region} · {venue.capacityMin}–{venue.capacityMax} guests
+                {venue.ratingCount > 0 && (
+                    <Text style={styles.rating}>  ★ {venue.ratingAvg.toFixed(1)} ({venue.ratingCount})</Text>
+                )}
             </Text>
             {/* hidden prices arrive as null: "Price on request", never "$0 – $0" */}
             <Text style={styles.price}>{formatPriceRange(venue.priceMin, venue.priceMax)}</Text>
@@ -75,6 +78,7 @@ const styles = StyleSheet.create({
         textTransform: "uppercase"
     },
     price: { marginTop: spacing.xs, fontSize: 14, fontWeight: "600", color: colors.primary },
+    rating: { color: colors.text, fontWeight: "600" },
     status: { marginTop: spacing.sm },
     heart: { position: "absolute", top: spacing.sm, right: spacing.sm },
     note: { marginTop: spacing.xs, fontSize: 13, fontWeight: "600", color: colors.warning },

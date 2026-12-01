@@ -15,6 +15,8 @@ const toVenue = (body) => ({
     capacityMax: Number(body.capacityMax),
     priceMin: Number(body.priceMin),
     priceMax: Number(body.priceMax),
+    // undefined = keep as is (new venues show their price)
+    showPrice: body.showPrice,
     // undefined = "leave the tags as they are" on update
     styleIds: body.styleIds,
     amenityIds: body.amenityIds
@@ -44,7 +46,8 @@ const updateVenue = async (req, res) => {
 
 const moderateVenue = async (req, res) => {
     const { status, isFeatured } = req.body;
-    const venue = await venueService.moderateVenue(req.params.id, { status, isFeatured }, req.user);
+    const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : undefined;
+    const venue = await venueService.moderateVenue(req.params.id, { status, isFeatured, reason }, req.user);
     res.status(200).json(venue);
 };
 

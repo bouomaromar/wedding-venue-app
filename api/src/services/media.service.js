@@ -1,18 +1,53 @@
 const mediaRepository = require("../repositories/media.repository");
 const { assertCanManage } = require("./venue.service");
 const storage = require("../storage");
+const { imageSize } = require("image-size");
 const detectImageType = require("../utils/imageType");
 const { isUuid } = require("../utils/validation");
 const { badRequest, conflict, notFound } = require("../utils/AppError");
 
 const MAX_PHOTOS_PER_VENUE = 20;
+const MAX_PANORAMAS_PER_VENUE = 10;
+
+// A 360° photo (equirectangular) is exactly twice as wide as it is tall.
+// Allow a little rounding, and a minimum width so it isn't blurry in VR.
+const PANORAMA_RATIO = { min: 1.95, max: 2.05 };
+const PANORAMA_MIN_WIDTH = 2000;
+
+// Reads width/height from the file. Only called after detectImageType has
+// confirmed it's a JPEG/PNG/WebP, so the parser never sees other formats.
+const readSize = (buffer) => {
+    try {
+        return imageSize(buffer);
+    } catch {
+        return null;
+    }
+};
+
+// Checks specific to 360° photos. HEIC isn't accepted here because the
+// 360 viewer runs in a web view, and not every phone's web view can show HEIC.
+const checkPanorama = (buffer, extension) => {
+    if (!["jpg", "png", "webp"].includes(extension)) {
+        throw badRequest("360° photos must be JPEG, PNG or WebP images");
+    }
+    const size = readSize(buffer);
+    const ratio = size ? size.width / size.height : 0;
+    if (!size || ratio < PANORAMA_RATIO.min || ratio > PANORAMA_RATIO.max) {
+        throw badRequest("This isn't a 360° photo: a 360° photo is exactly twice as wide as it is tall (for example 4096 × 2048)");
+    }
+    if (size.width < PANORAMA_MIN_WIDTH) {
+        throw badRequest(`360° photos must be at least ${PANORAMA_MIN_WIDTH} pixels wide to look sharp`);
+    }
+};
 
 // Every function first checks the caller owns the venue (or is an admin),
 // using the same check as editing the venue itself.
 
 const listMedia = (venueId) => mediaRepository.findByVenue(venueId);
 
-const uploadPhoto = async (venueId, file, user) => {
+// Uploads a normal photo (type "photo") or a 360° room panorama (type "360",
+// which needs a room name: `title`).
+const uploadMedia = async (venueId, file, { type, title }, user) => {
     await assertCanManage(venueId, user);
 
     const extension = detectImageType(file.buffer);
@@ -20,21 +55,38 @@ const uploadPhoto = async (venueId, file, user) => {
         throw badRequest("Photos must be JPEG, PNG, WebP or HEIC images");
     }
 
-    const photoCount = await mediaRepository.countByVenue(venueId, "photo");
-    if (photoCount >= MAX_PHOTOS_PER_VENUE) {
-        throw conflict(`A venue can have at most ${MAX_PHOTOS_PER_VENUE} photos. Delete one to add another.`);
+    if (type === "360") {
+        checkPanorama(file.buffer, extension);
+    }
+
+    const limit = type === "360" ? MAX_PANORAMAS_PER_VENUE : MAX_PHOTOS_PER_VENUE;
+    if ((await mediaRepository.countByVenue(venueId, type)) >= limit) {
+        throw conflict(type === "360"
+            ? `A virtual tour can have at most ${limit} rooms. Delete one to add another.`
+            : `A venue can have at most ${limit} photos. Delete one to add another.`);
     }
 
     const url = await storage.save({ buffer: file.buffer, folder: `venues/${venueId}`, extension });
 
     try {
-        await mediaRepository.create({ venueId, type: "photo", url });
+        await mediaRepository.create({ venueId, type, url, title: type === "360" ? title : null });
     } catch (error) {
         // don't leave a file on disk that nothing points to
         await storage.remove(url);
         throw error;
     }
 
+    return listMedia(venueId);
+};
+
+// Renames a tour room (or captions a photo).
+const renameMedia = async (venueId, mediaId, title, user) => {
+    await assertCanManage(venueId, user);
+
+    const updated = isUuid(mediaId) ? await mediaRepository.updateTitle(venueId, mediaId, title) : null;
+    if (!updated) {
+        throw notFound("Photo not found");
+    }
     return listMedia(venueId);
 };
 
@@ -71,7 +123,9 @@ const reorderMedia = async (venueId, mediaIds, user) => {
 
 module.exports = {
     MAX_PHOTOS_PER_VENUE,
-    uploadPhoto,
+    MAX_PANORAMAS_PER_VENUE,
+    uploadMedia,
+    renameMedia,
     deleteMedia,
     reorderMedia
 };

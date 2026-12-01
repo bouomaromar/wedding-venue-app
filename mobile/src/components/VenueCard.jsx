@@ -4,6 +4,8 @@ import mediaUrl from "../utils/mediaUrl";
 import { colors, formatPrice, radius, spacing, typography } from "../theme";
 
 // One venue in a list. Set showStatus on the owner's screen to see approval status.
+// When the venue comes from a description search it carries `match`
+// ({ percent, reasons }), shown as "83% match · Garden, Parking".
 const VenueCard = ({ venue, onPress, showStatus = false }) => (
     <Pressable
         onPress={onPress}
@@ -31,6 +33,13 @@ const VenueCard = ({ venue, onPress, showStatus = false }) => (
             <Text style={styles.price}>
                 {formatPrice(venue.priceMin)} – {formatPrice(venue.priceMax)}
             </Text>
+
+            {venue.match?.reasons?.length > 0 && (
+                <Text style={styles.match} numberOfLines={2}>
+                    {venue.match.percent != null && <Text style={styles.matchPercent}>{venue.match.percent}% match · </Text>}
+                    {venue.match.reasons.join(", ")}
+                </Text>
+            )}
 
             {showStatus && <View style={styles.status}><StatusBadge status={venue.status} /></View>}
         </View>
@@ -60,7 +69,9 @@ const styles = StyleSheet.create({
         textTransform: "uppercase"
     },
     price: { marginTop: spacing.xs, fontSize: 14, fontWeight: "600", color: colors.primary },
-    status: { marginTop: spacing.sm }
+    status: { marginTop: spacing.sm },
+    match: { marginTop: spacing.sm, fontSize: 13, lineHeight: 18, color: colors.textMuted },
+    matchPercent: { fontWeight: "700", color: colors.success }
 });
 
 export default VenueCard;

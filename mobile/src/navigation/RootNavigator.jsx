@@ -6,6 +6,9 @@ import ExploreScreen from "../screens/venues/ExploreScreen";
 import VenueDetailsScreen from "../screens/venues/VenueDetailsScreen";
 import VenueFormScreen from "../screens/owner/VenueFormScreen";
 import VenuePhotosScreen from "../screens/owner/VenuePhotosScreen";
+import VenueTourEditScreen from "../screens/owner/VenueTourEditScreen";
+import VenueTourArrowsScreen from "../screens/owner/VenueTourArrowsScreen";
+import VenueTourScreen from "../screens/venues/VenueTourScreen";
 import LoadingView from "../components/LoadingView";
 import CoupleTabs from "./CoupleTabs";
 import OwnerTabs from "./OwnerTabs";
@@ -20,7 +23,7 @@ const Stack = createNativeStackNavigator();
 //   couple     -> couple tab bar
 //   admin      -> admin tab bar (review queue)
 //   owner      -> owner tab bar
-// Venue details is shared and opens on top of whichever set is showing.
+// Venue details and the 360° tour are shared and open on top of whichever set is showing.
 // When `user` changes (login, logout, session expired) React Navigation
 // switches sets automatically.
 const RootNavigator = () => {
@@ -44,6 +47,8 @@ const RootNavigator = () => {
                         <Stack.Screen name="OwnerHome" component={OwnerTabs} options={{ headerShown: false }} />
                         <Stack.Screen name="VenueForm" component={VenueFormScreen} options={{ title: "Add venue" }} />
                         <Stack.Screen name="VenuePhotos" component={VenuePhotosScreen} options={{ title: "Photos" }} />
+                        <Stack.Screen name="VenueTourEdit" component={VenueTourEditScreen} options={{ title: "360° tour" }} />
+                        <Stack.Screen name="VenueTourArrows" component={VenueTourArrowsScreen} options={{ title: "Connect the rooms" }} />
                     </Stack.Group>
                 ) : user.role === "admin" ? (
                     <Stack.Screen name="AdminHome" component={AdminTabs} options={{ headerShown: false }} />
@@ -52,6 +57,7 @@ const RootNavigator = () => {
                 )}
 
                 <Stack.Screen name="VenueDetails" component={VenueDetailsScreen} options={{ title: "" }} />
+                <Stack.Screen name="VenueTour" component={VenueTourScreen} options={{ title: "Virtual tour" }} />
             </Stack.Navigator>
         </NavigationContainer>
     );

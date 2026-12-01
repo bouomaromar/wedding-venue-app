@@ -9,6 +9,7 @@ const listColumns = `
     v.capacity_max AS "capacityMax",
     v.price_min AS "priceMin",
     v.price_max AS "priceMax",
+    v.show_price AS "showPrice",
     v.status,
     v.is_featured AS "isFeatured",
     v.rating_avg::float AS "ratingAvg",
@@ -35,6 +36,7 @@ const buildWhere = (filters) => {
     if (filters.statuses) add("v.status = ANY(?::text[])", filters.statuses);
     if (filters.ownerId) add("v.owner_id = ?", filters.ownerId);
     if (filters.region) add("v.region = ?", filters.region);
+    if (filters.regions?.length) add("v.region = ANY(?::text[])", filters.regions);
     if (filters.guests) {
         add("v.capacity_min <= ?", filters.guests);
         add("v.capacity_max >= ?", filters.guests);
@@ -57,6 +59,31 @@ const buildWhere = (filters) => {
         where: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
         params
     };
+};
+
+// For the description search: every venue that passes the strict filters,
+// with the extra fields needed to score it (description, address, amenity
+// names). Scoring happens in JavaScript (services/venueSearch). The cap keeps
+// one request cheap; with more venues than that, pre-filter harder in SQL.
+const SEARCH_CANDIDATE_LIMIT = 500;
+
+const findSearchCandidates = async (filters) => {
+    const { where, params } = buildWhere(filters);
+    const result = await pool.query(
+        `SELECT ${listColumns},
+            v.description,
+            v.address,
+            v.created_at AS "createdAt",
+            COALESCE((SELECT json_agg(a.name ORDER BY a.name)
+                      FROM venue_amenities va JOIN amenities a ON a.id = va.amenity_id
+                      WHERE va.venue_id = v.id), '[]') AS amenities
+         FROM venues v
+         ${where}
+         ORDER BY v.is_featured DESC, v.rating_avg DESC, v.created_at DESC, v.id
+         LIMIT ${SEARCH_CANDIDATE_LIMIT}`,
+        params
+    );
+    return result.rows;
 };
 
 const findAll = async (filters, { limit, offset }) => {
@@ -93,7 +120,10 @@ const findById = async (id, db = pool) => {
             v.capacity_max AS "capacityMax",
             v.price_min AS "priceMin",
             v.price_max AS "priceMax",
+            v.show_price AS "showPrice",
             v.status,
+            v.rejection_reason AS "rejectionReason",
+            v.reviewed_at AS "reviewedAt",
             v.is_featured AS "isFeatured",
             v.rating_avg::float AS "ratingAvg",
             v.rating_count AS "ratingCount",
@@ -112,10 +142,15 @@ const findById = async (id, db = pool) => {
             COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY a.name)
                       FROM venue_amenities va JOIN amenities a ON a.id = va.amenity_id
                       WHERE va.venue_id = v.id), '[]') AS amenities,
-            COALESCE((SELECT json_agg(json_build_object('id', m.id, 'type', m.type, 'url', m.url, 'sortOrder', m.sort_order)
+            COALESCE((SELECT json_agg(json_build_object('id', m.id, 'type', m.type, 'url', m.url, 'title', m.title, 'sortOrder', m.sort_order)
                                       ORDER BY m.sort_order, m.created_at)
                       FROM venue_media m
-                      WHERE m.venue_id = v.id), '[]') AS media
+                      WHERE m.venue_id = v.id), '[]') AS media,
+            COALESCE((SELECT json_agg(json_build_object('id', l.id, 'fromMediaId', l.from_media_id,
+                                                        'toMediaId', l.to_media_id, 'yaw', l.yaw, 'pitch', l.pitch)
+                                      ORDER BY l.created_at, l.id)
+                      FROM tour_links l
+                      WHERE l.venue_id = v.id), '[]') AS "tourLinks"
          FROM venues v
          JOIN venue_owners vo ON vo.id = v.owner_id
          WHERE v.id = $1`,
@@ -139,18 +174,22 @@ const findOwnership = async (id) => {
 const create = async (ownerId, venue, db = pool) => {
     const result = await db.query(
         `INSERT INTO venues (owner_id, name, description, region, address, latitude, longitude,
-                             capacity_min, capacity_max, price_min, price_max)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                             capacity_min, capacity_max, price_min, price_max, show_price)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, TRUE))
          RETURNING id`,
         [ownerId, venue.name, venue.description, venue.region, venue.address, venue.latitude,
-            venue.longitude, venue.capacityMin, venue.capacityMax, venue.priceMin, venue.priceMax]
+            venue.longitude, venue.capacityMin, venue.capacityMax, venue.priceMin, venue.priceMax, venue.showPrice ?? null]
     );
     return result.rows[0].id;
 };
 
-const update = async (id, venue, db = pool) => {
+// `sendForReview`: an owner changed an approved or rejected venue, so it goes
+// back to "pending" (hidden from couples) until an admin looks again.
+const update = async (id, venue, { sendForReview = false } = {}, db = pool) => {
     const result = await db.query(
         `UPDATE venues SET
+            status = CASE WHEN $12 THEN 'pending' ELSE status END,
+            rejection_reason = CASE WHEN $12 THEN NULL ELSE rejection_reason END,
             name = $1,
             description = $2,
             region = $3,
@@ -161,11 +200,12 @@ const update = async (id, venue, db = pool) => {
             capacity_max = $8,
             price_min = $9,
             price_max = $10,
+            show_price = COALESCE($13, show_price),
             updated_at = now()
          WHERE id = $11
          RETURNING id`,
         [venue.name, venue.description, venue.region, venue.address, venue.latitude, venue.longitude,
-            venue.capacityMin, venue.capacityMax, venue.priceMin, venue.priceMax, id]
+            venue.capacityMin, venue.capacityMax, venue.priceMin, venue.priceMax, id, sendForReview, venue.showPrice ?? null]
     );
     return result.rows[0]?.id;
 };
@@ -189,15 +229,28 @@ const setAmenities = async (venueId, amenityIds, db = pool) => {
     );
 };
 
-const updateModeration = async (id, { status, isFeatured }) => {
+// Approve / reject / feature. A status change records which admin reviewed
+// it and when; the reason is kept only for "rejected", and a rejected venue
+// is never featured.
+const updateModeration = async (id, { status, isFeatured, reason }, adminId) => {
     const result = await pool.query(
         `UPDATE venues SET
             status = COALESCE($1, status),
-            is_featured = COALESCE($2, is_featured),
+            rejection_reason = CASE
+                WHEN $1 IS NULL THEN rejection_reason
+                WHEN $1 = 'rejected' THEN $3
+                ELSE NULL
+            END,
+            is_featured = CASE
+                WHEN COALESCE($1, status) = 'rejected' THEN FALSE
+                ELSE COALESCE($2, is_featured)
+            END,
+            reviewed_at = CASE WHEN $1 IS NULL THEN reviewed_at ELSE now() END,
+            reviewed_by = CASE WHEN $1 IS NULL THEN reviewed_by ELSE $5::uuid END,
             updated_at = now()
-         WHERE id = $3
+         WHERE id = $4
          RETURNING id`,
-        [status ?? null, isFeatured ?? null, id]
+        [status ?? null, isFeatured ?? null, reason ?? null, id, adminId]
     );
     return result.rows[0]?.id;
 };
@@ -209,6 +262,7 @@ const remove = async (id) => {
 
 module.exports = {
     findAll,
+    findSearchCandidates,
     findById,
     findOwnership,
     create,

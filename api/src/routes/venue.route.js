@@ -1,12 +1,14 @@
 const express = require("express");
 const venueController = require("../controllers/venue.controller");
 const mediaController = require("../controllers/media.controller");
+const tourLinkController = require("../controllers/tourLink.controller");
 const { uploadPhoto } = require("../middleware/upload.middleware");
 const validate = require("../middleware/validate.middleware");
 const { requireAuth, optionalAuth, requireRole } = require("../middleware/auth.middleware");
 const { ROLES } = require("../config/constants");
 const { validateVenue, validateVenueStatus, validateVenueQuery } = require("../validators/venue.validator");
-const { validateMediaOrder } = require("../validators/media.validator");
+const { validateMediaOrder, validateMediaUpload, validateMediaTitle } = require("../validators/media.validator");
+const { validateTourLink } = require("../validators/tourLink.validator");
 
 const router = express.Router();
 
@@ -26,9 +28,15 @@ router.put("/:id", ...ownerOrAdmin, validate(validateVenue), venueController.upd
 router.patch("/:id/status", ...adminOnly, validate(validateVenueStatus), venueController.moderateVenue);
 router.delete("/:id", ...ownerOrAdmin, venueController.deleteVenue);
 
-// photos: sign-in and role are checked before the upload is read
-router.post("/:id/media", ...ownerOrAdmin, uploadPhoto, mediaController.uploadPhoto);
+// photos and 360° tour spots (form fields: file, type = "photo" | "360", title);
+// sign-in and role are checked before the upload is read
+router.post("/:id/media", ...ownerOrAdmin, uploadPhoto, validate(validateMediaUpload), mediaController.uploadMedia);
 router.put("/:id/media/order", ...ownerOrAdmin, validate(validateMediaOrder), mediaController.reorderMedia);
+router.patch("/:id/media/:mediaId", ...ownerOrAdmin, validate(validateMediaTitle), mediaController.renameMedia);
 router.delete("/:id/media/:mediaId", ...ownerOrAdmin, mediaController.deleteMedia);
+
+// 360° tour arrows between spots (couples get them with the venue details)
+router.post("/:id/tour-links", ...ownerOrAdmin, validate(validateTourLink), tourLinkController.placeLink);
+router.delete("/:id/tour-links/:linkId", ...ownerOrAdmin, tourLinkController.removeLink);
 
 module.exports = router;

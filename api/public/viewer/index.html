@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <title>Virtual tour</title>
+    <!--
+        360° tour viewer. The app opens this page in a WebView and passes the
+        tour in the URL hash (format at the top of viewer.js):
+            /viewer/#{"scenes":[{"id","title","url"}],"links":[...],"start":0}
+        The libraries are served by this API from node_modules (see app.js),
+        so nothing is downloaded from the internet.
+    -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./vendor/three/three.module.js",
+                "@photo-sphere-viewer/core": "./vendor/psv/core/index.module.js",
+                "@photo-sphere-viewer/gallery-plugin": "./vendor/psv/gallery-plugin/index.module.js",
+                "@photo-sphere-viewer/gyroscope-plugin": "./vendor/psv/gyroscope-plugin/index.module.js",
+                "@photo-sphere-viewer/markers-plugin": "./vendor/psv/markers-plugin/index.module.js",
+                "@photo-sphere-viewer/virtual-tour-plugin": "./vendor/psv/virtual-tour-plugin/index.module.js"
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="./vendor/psv/core/index.css">
+    <link rel="stylesheet" href="./vendor/psv/gallery-plugin/index.css">
+    <link rel="stylesheet" href="./vendor/psv/markers-plugin/index.css">
+    <link rel="stylesheet" href="./vendor/psv/virtual-tour-plugin/index.css">
+    <link rel="stylesheet" href="./viewer.css">
+</head>
+<body>
+    <div id="viewer" aria-label="360 degree view of the venue"></div>
+    <div id="message" hidden></div>
+    <!-- edit mode only: aim the crosshair at a doorway, then tap the button -->
+    <div id="editor" hidden>
+        <div class="crosshair" aria-hidden="true"></div>
+        <button id="place" type="button">Place arrow here</button>
+    </div>
+    <script type="module" src="./viewer.js"></script>
+</body>
+</html>

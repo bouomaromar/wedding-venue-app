@@ -3,6 +3,9 @@ const { ROLES } = require("../config/constants");
 const venueRepository = require("../repositories/venue.repository");
 const venueOwnerRepository = require("../repositories/venueOwner.repository");
 const mediaRepository = require("../repositories/media.repository");
+const lookupRepository = require("../repositories/lookup.repository");
+const { parseQuery } = require("./venueSearch/parseQuery");
+const { scoreVenue } = require("./venueSearch/scoreVenue");
 const storage = require("../storage");
 const PG = require("../utils/pgErrors");
 const { getPagination, toPage } = require("../utils/pagination");
@@ -15,8 +18,42 @@ const venueNotFound = () => notFound("Venue not found");
 const canManage = (venue, user) =>
     Boolean(user) && (user.role === ROLES.ADMIN || venue.ownerUserId === user.id);
 
+// An owner can hide their price from couples. The real price stays in the
+// database (budget searches still use it) but isn't sent to people who
+// aren't allowed to see it: they get priceHidden: true and no numbers.
+const applyPriceVisibility = (venue, canSeePrice) => {
+    if (venue.showPrice || canSeePrice) {
+        return { ...venue, priceHidden: false };
+    }
+    const { priceMin, priceMax, showPrice, ...rest } = venue;
+    return { ...rest, priceMin: null, priceMax: null, priceHidden: true };
+};
+
 // The owner's user id is only needed for permission checks, not by the app.
-const toPublicVenue = ({ ownerUserId, ...venue }) => venue;
+// Review details (why it was rejected, when) and hidden prices are for the
+// owner and admins only.
+const toPublicVenue = ({ ownerUserId, rejectionReason, reviewedAt, ...venue }, user) =>
+    canManage({ ownerUserId }, user)
+        ? { ...applyPriceVisibility(venue, true), rejectionReason, reviewedAt }
+        : applyPriceVisibility(venue, false);
+
+const sameIds = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
+// True when the submitted venue differs from what's saved, so a "Save" with
+// no real changes doesn't send an approved venue back for review.
+const hasChanges = (current, data) =>
+    current.name !== data.name
+    || (current.description ?? null) !== data.description
+    || current.region !== data.region
+    || (current.address ?? null) !== data.address
+    || (current.latitude ?? null) !== data.latitude
+    || (current.longitude ?? null) !== data.longitude
+    || current.capacityMin !== data.capacityMin
+    || current.capacityMax !== data.capacityMax
+    || current.priceMin !== data.priceMin
+    || current.priceMax !== data.priceMax
+    || (data.styleIds !== undefined && !sameIds(current.styles.map((s) => s.id), data.styleIds))
+    || (data.amenityIds !== undefined && !sameIds(current.amenities.map((a) => a.id), data.amenityIds));
 
 // A style/amenity id that doesn't exist fails the foreign key check.
 const translateTagErrors = (error) => {
@@ -72,8 +109,64 @@ const listVenues = async (query, user) => {
         search: query.search?.trim()
     };
 
+    // public lists hide hidden prices from everyone but admins
+    // (owners see their own prices in "My venues")
+    const canSeePrices = isAdmin;
+
+    if (query.q?.trim()) {
+        return describeSearch(query.q, filters, pagination, canSeePrices);
+    }
+
     const { venues, total } = await venueRepository.findAll(filters, pagination);
-    return toPage(venues, total, pagination);
+    return toPage(venues.map((venue) => applyPriceVisibility(venue, canSeePrices)), total, pagination);
+};
+
+// "Describe your venue" search (GET /venues?q=...).
+// 1. parseQuery reads the text: styles/amenities/keywords (for ranking) and
+//    region, guest count, budget (strict filters).
+// 2. The database returns the venues that pass the strict filters.
+// 3. Each one is scored on how many of the wanted features it has; venues
+//    with none are left out, the rest are sorted best match first.
+// The response adds `understood` (how the text was read) and, per venue,
+// `match.reasons` (why it's in the list).
+const describeSearch = async (text, filters, pagination, canSeePrices) => {
+    const amenityNames = (await lookupRepository.findAllAmenities()).map((amenity) => amenity.name);
+    const parsed = parseQuery(text, { amenityNames });
+
+    const strictFilters = {
+        ...filters,
+        // a region chip the couple tapped beats a place named in the text
+        regions: filters.region ? undefined : parsed.regions,
+        guests: filters.guests ?? parsed.guests ?? undefined,
+        budget: filters.budget ?? parsed.budget ?? undefined
+    };
+
+    const candidates = await venueRepository.findSearchCandidates(strictFilters);
+    const wantsFeatures = parsed.concepts.length + parsed.sizeHints.length + parsed.priceHints.length + parsed.keywords.length > 0;
+
+    const ranked = candidates
+        .map((venue) => ({ venue, match: scoreVenue(venue, parsed) }))
+        .filter(({ match }) => !wantsFeatures || match.score > 0)
+        // best score first; candidates arrive featured/top-rated first, and
+        // JavaScript's sort keeps that order for equal scores
+        .sort((a, b) => b.match.score - a.match.score)
+        .map(({ venue: { description, address, amenities, createdAt, ...venue }, match }) => ({
+            ...applyPriceVisibility(venue, canSeePrices),
+            match: {
+                // every venue in a budget search fits the budget (SQL already
+                // checked, hidden prices included); "Affordable" isn't shown
+                // for a hidden price because it would give the price away
+                reasons: [
+                    ...(strictFilters.budget !== undefined ? ["Fits your budget"] : []),
+                    ...match.reasons.filter((reason) => venue.showPrice || canSeePrices || reason !== "Affordable")
+                ],
+                // share of the wanted features this venue has, 0-100
+                percent: match.maxScore > 0 ? Math.round((match.score / match.maxScore) * 100) : null
+            }
+        }));
+
+    const pageItems = ranked.slice(pagination.offset, pagination.offset + pagination.limit);
+    return { ...toPage(pageItems, ranked.length, pagination), understood: parsed.understood };
 };
 
 // The signed-in owner's venues, in every status.
@@ -81,7 +174,7 @@ const listMyVenues = async (query, user) => {
     const owner = await getOwnerProfile(user);
     const pagination = getPagination(query);
     const { venues, total } = await venueRepository.findAll({ ownerId: owner.id }, pagination);
-    return toPage(venues, total, pagination);
+    return toPage(venues.map((venue) => applyPriceVisibility(venue, true)), total, pagination);
 };
 
 const getVenueById = async (id, user) => {
@@ -92,7 +185,7 @@ const getVenueById = async (id, user) => {
         throw venueNotFound();
     }
 
-    return toPublicVenue(venue);
+    return toPublicVenue(venue, user);
 };
 
 // New venues start as "pending" until an admin approves them.
@@ -111,12 +204,20 @@ const createVenue = async (data, user) => {
     }
 };
 
+// When an owner (not an admin) really changes an approved or rejected venue,
+// it goes back to "pending" so an admin reviews the new details. For a
+// rejected venue that's how the owner resubmits it after fixing it.
 const updateVenue = async (id, data, user) => {
-    await assertCanManage(id, user);
+    const venue = await assertCanManage(id, user);
+    const current = await venueRepository.findById(id);
+
+    const sendForReview = user.role === ROLES.OWNER
+        && venue.status !== "pending"
+        && hasChanges(current, data);
 
     try {
         await withTransaction(async (client) => {
-            await venueRepository.update(id, data, client);
+            await venueRepository.update(id, data, { sendForReview }, client);
             await saveTags(id, data, client);
         });
     } catch (error) {
@@ -127,7 +228,7 @@ const updateVenue = async (id, data, user) => {
 };
 
 const moderateVenue = async (id, changes, user) => {
-    const updatedId = isUuid(id) ? await venueRepository.updateModeration(id, changes) : null;
+    const updatedId = isUuid(id) ? await venueRepository.updateModeration(id, changes, user.id) : null;
     if (!updatedId) {
         throw venueNotFound();
     }

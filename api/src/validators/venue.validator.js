@@ -53,6 +53,10 @@ const validateVenue = (body) => {
         errors.push("Maximum price can't be less than minimum price");
     }
 
+    if (!isMissing(body.showPrice) && typeof body.showPrice !== "boolean") {
+        errors.push("showPrice must be true or false");
+    }
+
     if (!isMissing(body.styleIds) && (!isUuidList(body.styleIds) || body.styleIds.length > MAX_TAGS)) {
         errors.push(`styleIds must be a list of up to ${MAX_TAGS} style ids`);
     }
@@ -64,7 +68,11 @@ const validateVenue = (body) => {
     return errors;
 };
 
+const MIN_REASON = 5;
+const MAX_REASON = 500;
+
 // Admin moderation: approve/reject a venue and/or feature it.
+// Rejecting needs a reason, which the owner sees.
 const validateVenueStatus = (body) => {
     const errors = [];
     const hasStatus = !isMissing(body.status);
@@ -78,6 +86,15 @@ const validateVenueStatus = (body) => {
     }
     if (hasFeatured && typeof body.isFeatured !== "boolean") {
         errors.push("isFeatured must be true or false");
+    }
+    if (body.status === "rejected" && !isText(body.reason, { min: MIN_REASON, max: MAX_REASON })) {
+        errors.push(`Give the owner a reason for rejecting (${MIN_REASON} to ${MAX_REASON} characters)`);
+    }
+    if (body.status !== "rejected" && !isMissing(body.reason)) {
+        errors.push("A reason is only used when rejecting");
+    }
+    if (body.status === "rejected" && body.isFeatured === true) {
+        errors.push("A rejected venue can't be featured");
     }
 
     return errors;
@@ -110,6 +127,9 @@ const validateVenueQuery = (query) => {
     }
     if (!isMissing(query.search) && !isText(query.search, { min: 1, max: 100 })) {
         errors.push("search must be at most 100 characters");
+    }
+    if (!isMissing(query.q) && !isText(query.q, { min: 1, max: 500 })) {
+        errors.push("q (your description) must be at most 500 characters");
     }
 
     return errors;

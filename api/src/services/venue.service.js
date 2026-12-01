@@ -6,6 +6,7 @@ const mediaRepository = require("../repositories/media.repository");
 const lookupRepository = require("../repositories/lookup.repository");
 const { parseQuery } = require("./venueSearch/parseQuery");
 const { scoreVenue } = require("./venueSearch/scoreVenue");
+const { toSnapshot, describeChanges } = require("./venueChanges");
 const storage = require("../storage");
 const PG = require("../utils/pgErrors");
 const { getPagination, toPage } = require("../utils/pagination");
@@ -31,11 +32,24 @@ const applyPriceVisibility = (venue, canSeePrice) => {
 
 // The owner's user id is only needed for permission checks, not by the app.
 // Review details (why it was rejected, when) and hidden prices are for the
-// owner and admins only.
-const toPublicVenue = ({ ownerUserId, rejectionReason, reviewedAt, ...venue }, user) =>
-    canManage({ ownerUserId }, user)
-        ? { ...applyPriceVisibility(venue, true), rejectionReason, reviewedAt }
-        : applyPriceVisibility(venue, false);
+// owner and admins only. Admins looking at a pending venue also get `review`:
+// what changed since they last approved or rejected it (venueChanges.js).
+const toPublicVenue = ({ ownerUserId, rejectionReason, reviewedAt, reviewedSnapshot, ...venue }, user) => {
+    if (!canManage({ ownerUserId }, user)) {
+        return applyPriceVisibility(venue, false);
+    }
+    const isAdminReview = user.role === ROLES.ADMIN && venue.status === "pending";
+    return {
+        ...applyPriceVisibility(venue, true),
+        rejectionReason,
+        reviewedAt,
+        ...(isAdminReview && { review: describeChanges(reviewedSnapshot, venue) })
+    };
+};
+
+// "Reviewed before?" only matters in the admin's queue ("New venue" vs
+// "Changes to review"), so other lists leave it out.
+const hideReviewFlag = ({ wasReviewed, ...venue }) => venue;
 
 const sameIds = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
@@ -87,6 +101,17 @@ const assertCanManage = async (id, user) => {
 // an admin before couples see them. `venue` needs `status` (findOwnership has it).
 const needsReview = (venue, user) => user.role === ROLES.OWNER && venue.status !== "pending";
 
+// Call inside the transaction, before an owner's change that sends the venue
+// for review. Venues reviewed before snapshots existed have none yet, and at
+// this moment the venue still matches what the admin last saw, so that's the
+// snapshot to compare against. Venues that already have one keep it.
+const keepReviewedVersion = async (venueId, client) => {
+    const venue = await venueRepository.findById(venueId, client);
+    if (venue && !venue.reviewedSnapshot) {
+        await venueRepository.saveReviewedSnapshot(venueId, toSnapshot(venue), { onlyIfMissing: true }, client);
+    }
+};
+
 const saveTags = async (venueId, { styleIds, amenityIds }, client) => {
     if (styleIds) {
         await venueRepository.setStyles(venueId, styleIds, client);
@@ -122,7 +147,11 @@ const listVenues = async (query, user) => {
     }
 
     const { venues, total } = await venueRepository.findAll(filters, pagination);
-    return toPage(venues.map((venue) => applyPriceVisibility(venue, canSeePrices)), total, pagination);
+    return toPage(
+        venues.map((venue) => applyPriceVisibility(isAdmin ? venue : hideReviewFlag(venue), canSeePrices)),
+        total,
+        pagination
+    );
 };
 
 // "Describe your venue" search (GET /venues?q=...).
@@ -155,7 +184,7 @@ const describeSearch = async (text, filters, pagination, canSeePrices) => {
         // JavaScript's sort keeps that order for equal scores
         .sort((a, b) => b.match.score - a.match.score)
         .map(({ venue: { description, address, amenities, createdAt, ...venue }, match }) => ({
-            ...applyPriceVisibility(venue, canSeePrices),
+            ...applyPriceVisibility(hideReviewFlag(venue), canSeePrices),
             match: {
                 // every venue in a budget search fits the budget (SQL already
                 // checked, hidden prices included); "Affordable" isn't shown
@@ -178,7 +207,7 @@ const listMyVenues = async (query, user) => {
     const owner = await getOwnerProfile(user);
     const pagination = getPagination(query);
     const { venues, total } = await venueRepository.findAll({ ownerId: owner.id }, pagination);
-    return toPage(venues.map((venue) => applyPriceVisibility(venue, true)), total, pagination);
+    return toPage(venues.map((venue) => applyPriceVisibility(hideReviewFlag(venue), true)), total, pagination);
 };
 
 const getVenueById = async (id, user) => {
@@ -219,6 +248,9 @@ const updateVenue = async (id, data, user) => {
 
     try {
         await withTransaction(async (client) => {
+            if (sendForReview) {
+                await keepReviewedVersion(id, client);
+            }
             await venueRepository.update(id, data, { sendForReview }, client);
             await saveTags(id, data, client);
         });
@@ -229,8 +261,18 @@ const updateVenue = async (id, data, user) => {
     return getVenueById(id, user);
 };
 
+// Approving or rejecting also records what the venue looks like now, so if
+// the owner changes it later the admin sees only what's different. (Featuring
+// alone isn't a review, so it doesn't.)
 const moderateVenue = async (id, changes, user) => {
-    const updatedId = isUuid(id) ? await venueRepository.updateModeration(id, changes, user.id) : null;
+    const updatedId = !isUuid(id) ? null : await withTransaction(async (client) => {
+        const updated = await venueRepository.updateModeration(id, changes, user.id, client);
+        if (updated && (changes.status === "approved" || changes.status === "rejected")) {
+            const venue = await venueRepository.findById(id, client);
+            await venueRepository.saveReviewedSnapshot(id, toSnapshot(venue), {}, client);
+        }
+        return updated;
+    });
     if (!updatedId) {
         throw venueNotFound();
     }
@@ -267,5 +309,6 @@ module.exports = {
     moderateVenue,
     deleteVenue,
     assertCanManage,
-    needsReview
+    needsReview,
+    keepReviewedVersion
 };

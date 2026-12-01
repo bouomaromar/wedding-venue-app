@@ -14,6 +14,7 @@ const listColumns = `
     v.is_featured AS "isFeatured",
     v.rating_avg::float AS "ratingAvg",
     v.rating_count AS "ratingCount",
+    (v.reviewed_snapshot IS NOT NULL) AS "wasReviewed",
     (SELECT m.url FROM venue_media m
      WHERE m.venue_id = v.id AND m.type = 'photo'
      ORDER BY m.sort_order, m.created_at
@@ -124,6 +125,7 @@ const findById = async (id, db = pool) => {
             v.status,
             v.rejection_reason AS "rejectionReason",
             v.reviewed_at AS "reviewedAt",
+            v.reviewed_snapshot AS "reviewedSnapshot",
             v.is_featured AS "isFeatured",
             v.rating_avg::float AS "ratingAvg",
             v.rating_count AS "ratingCount",
@@ -243,8 +245,8 @@ const setAmenities = async (venueId, amenityIds, db = pool) => {
 // Approve / reject / feature. A status change records which admin reviewed
 // it and when; the reason is kept only for "rejected", and a rejected venue
 // is never featured.
-const updateModeration = async (id, { status, isFeatured, reason }, adminId) => {
-    const result = await pool.query(
+const updateModeration = async (id, { status, isFeatured, reason }, adminId, db = pool) => {
+    const result = await db.query(
         `UPDATE venues SET
             status = COALESCE($1, status),
             rejection_reason = CASE
@@ -266,6 +268,17 @@ const updateModeration = async (id, { status, isFeatured, reason }, adminId) => 
     return result.rows[0]?.id;
 };
 
+// What the venue looked like when an admin approved or rejected it
+// (services/venueChanges.js). `onlyIfMissing` keeps an existing snapshot:
+// used for venues reviewed before snapshots existed.
+const saveReviewedSnapshot = async (id, snapshot, { onlyIfMissing = false } = {}, db = pool) => {
+    await db.query(
+        `UPDATE venues SET reviewed_snapshot = $2
+         WHERE id = $1 AND ($3 = FALSE OR reviewed_snapshot IS NULL)`,
+        [id, JSON.stringify(snapshot), onlyIfMissing]
+    );
+};
+
 const remove = async (id) => {
     const result = await pool.query("DELETE FROM venues WHERE id = $1 RETURNING id", [id]);
     return result.rows[0]?.id;
@@ -282,5 +295,6 @@ module.exports = {
     setStyles,
     setAmenities,
     updateModeration,
+    saveReviewedSnapshot,
     remove
 };

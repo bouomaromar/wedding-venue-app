@@ -9,6 +9,7 @@ import StatusBadge from "../../components/StatusBadge";
 import PhotoGallery from "../../components/PhotoGallery";
 import TextField from "../../components/TextField";
 import FieldError from "../../components/FieldError";
+import ReviewChanges from "../../components/ReviewChanges";
 import { useVenue } from "../../hooks/useVenues";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { deleteVenue, moderateVenue } from "../../api/venueApi";
@@ -222,6 +223,8 @@ const AdminActions = ({ venue, onModerate, pending, error }) => {
             {venue.status === "rejected" && venue.rejectionReason ? (
                 <Text style={styles.reasonText}>Reason given: {venue.rejectionReason}</Text>
             ) : null}
+            {/* pending venues: what's new since the last approve / reject */}
+            <ReviewChanges review={venue.review} />
             <ErrorMessage message={error} />
 
             {rejecting ? (

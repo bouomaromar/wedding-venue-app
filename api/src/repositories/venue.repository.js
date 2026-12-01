@@ -106,6 +106,30 @@ const findAll = async (filters, { limit, offset }) => {
     return { venues: rows.rows, total: count.rows[0].total };
 };
 
+// A couple's saved venues, most recently saved first. Only live venues: one
+// that's taken down for review disappears until it's approved again, and
+// comes back by itself (the favorite is kept).
+const findFavorites = async (userId, { limit, offset }) => {
+    const [rows, count] = await Promise.all([
+        pool.query(
+            `SELECT ${listColumns}
+             FROM favorites f
+             JOIN venues v ON v.id = f.venue_id
+             WHERE f.user_id = $1 AND v.status = 'approved'
+             ORDER BY f.created_at DESC, v.id
+             LIMIT $2 OFFSET $3`,
+            [userId, limit, offset]
+        ),
+        pool.query(
+            `SELECT COUNT(*)::int AS total
+             FROM favorites f JOIN venues v ON v.id = f.venue_id
+             WHERE f.user_id = $1 AND v.status = 'approved'`,
+            [userId]
+        )
+    ]);
+    return { venues: rows.rows, total: count.rows[0].total };
+};
+
 // Everything the venue details screen needs, in one query.
 const findById = async (id, db = pool) => {
     const result = await db.query(
@@ -279,13 +303,20 @@ const saveReviewedSnapshot = async (id, snapshot, { onlyIfMissing = false } = {}
     );
 };
 
-const remove = async (id) => {
-    const result = await pool.query("DELETE FROM venues WHERE id = $1 RETURNING id", [id]);
+// Locks the venue's row until the transaction ends, so nothing (e.g. a new
+// booking request) can attach to it while it's being checked and deleted.
+const lockForDelete = async (id, db) => {
+    await db.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [id]);
+};
+
+const remove = async (id, db = pool) => {
+    const result = await db.query("DELETE FROM venues WHERE id = $1 RETURNING id", [id]);
     return result.rows[0]?.id;
 };
 
 module.exports = {
     findAll,
+    findFavorites,
     findSearchCandidates,
     findById,
     findOwnership,
@@ -296,5 +327,6 @@ module.exports = {
     setAmenities,
     updateModeration,
     saveReviewedSnapshot,
+    lockForDelete,
     remove
 };

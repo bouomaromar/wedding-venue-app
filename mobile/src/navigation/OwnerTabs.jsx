@@ -1,7 +1,7 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import MyVenuesScreen from "../screens/owner/MyVenuesScreen";
-import PlaceholderScreen from "../screens/PlaceholderScreen";
+import RequestsScreen from "../screens/owner/RequestsScreen";
 import ProfileScreen from "../screens/ProfileScreen";
 import { tabScreenOptions } from "./options";
 
@@ -17,18 +17,9 @@ const OwnerTabs = () => (
         />
         <Tab.Screen
             name="Requests"
-            component={PlaceholderScreen}
-            options={{ title: "Requests", tabBarIcon: icon("mail") }}
-            initialParams={{
-                title: "Booking requests",
-                message: "Requests from couples for your venues will appear here to confirm or decline."
-            }}
-        />
-        <Tab.Screen
-            name="Calendar"
-            component={PlaceholderScreen}
-            options={{ title: "Blocked Dates", tabBarIcon: icon("calendar") }}
-            initialParams={{ title: "Blocked dates", message: "Block dates when a venue isn't available." }}
+            component={RequestsScreen}
+            // loaded right away (not when first opened), so the badge of new requests shows from the start
+            options={{ title: "Requests", tabBarIcon: icon("mail"), lazy: false }}
         />
         <Tab.Screen
             name="Profile"

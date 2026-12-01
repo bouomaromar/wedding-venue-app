@@ -7,6 +7,7 @@ const lookupRepository = require("../repositories/lookup.repository");
 const { parseQuery } = require("./venueSearch/parseQuery");
 const { scoreVenue } = require("./venueSearch/scoreVenue");
 const { toSnapshot, describeChanges } = require("./venueChanges");
+const bookingRequestRepository = require("../repositories/bookingRequest.repository");
 const storage = require("../storage");
 const PG = require("../utils/pgErrors");
 const { getPagination, toPage } = require("../utils/pagination");
@@ -50,6 +51,9 @@ const toPublicVenue = ({ ownerUserId, rejectionReason, reviewedAt, reviewedSnaps
 // "Reviewed before?" only matters in the admin's queue ("New venue" vs
 // "Changes to review"), so other lists leave it out.
 const hideReviewFlag = ({ wasReviewed, ...venue }) => venue;
+
+// A venue in a couple's list (favorites): no review flag, prices only if shown.
+const toCoupleListItem = (venue) => applyPriceVisibility(hideReviewFlag(venue), false);
 
 const sameIds = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
@@ -286,15 +290,23 @@ const deleteVenue = async (id, user) => {
     // don't, so note them first and delete them once the venue is gone
     const media = await mediaRepository.findByVenue(id);
 
-    try {
-        await venueRepository.remove(id);
-    } catch (error) {
-        // bookings reference the venue with ON DELETE RESTRICT so history is never lost
-        if (error.code === PG.FOREIGN_KEY_VIOLATION) {
-            throw conflict("This venue has bookings and can't be deleted");
+    // Booking requests go with the venue (migration 013), but a couple must
+    // never lose an open or booked request without being told, so those block
+    // the delete: the owner declines them first, and the couple sees it.
+    // Checked and deleted in one transaction, with the venue locked, so no
+    // request can arrive in between.
+    await withTransaction(async (client) => {
+        await venueRepository.lockForDelete(id, client);
+        const active = await bookingRequestRepository.countActiveForVenue(id, client);
+        if (active > 0) {
+            const one = active === 1;
+            throw conflict(
+                `This venue has ${active} open or booked ${one ? "request" : "requests"}. `
+                + `Mark ${one ? "it" : "them"} declined in Requests first, so the ${one ? "couple knows" : "couples know"}, then delete the venue.`
+            );
         }
-        throw error;
-    }
+        await venueRepository.remove(id, client);
+    });
 
     // best effort: a file left behind wastes space but breaks nothing
     await Promise.allSettled(media.map((item) => storage.remove(item.url)));
@@ -310,5 +322,6 @@ module.exports = {
     deleteVenue,
     assertCanManage,
     needsReview,
-    keepReviewedVersion
+    keepReviewedVersion,
+    toCoupleListItem
 };

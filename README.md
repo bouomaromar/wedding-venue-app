@@ -2,7 +2,7 @@
 
 CSIS290 senior project: Omar Bouomar (A2212459), Ihsan Adraa (A2020163).
 
-Couples in Lebanon browse wedding venues, get AI-ranked recommendations, preview venues through 360° / Gaussian Splatting tours, and send booking requests. Venue owners manage their venues and bookings from the same mobile app.
+Couples in Lebanon browse wedding venues, describe the venue they want in their own words, preview venues through 360° tours, save favorites and send booking requests. Venue owners manage their venues and answer booking requests from the same mobile app.
 
 This repository is the **foundation**: the full database, the API's authentication and venue modules, and the mobile app skeleton. The remaining modules are built on top of it by following the same pattern (see [Adding a module](#adding-a-module)).
 
@@ -115,19 +115,29 @@ Conventions every endpoint follows:
 | POST | `/venues` | owner | create (starts as `pending`); optional `showPrice: false` hides the price from couples |
 | PUT | `/venues/:id` | owner of it, admin | update; `styleIds` / `amenityIds` replace the lists when sent. When the **owner** really changes an approved or rejected venue it goes back to `pending` for review (a save with no changes doesn't) |
 | PATCH | `/venues/:id/status` | admin | `{ status, isFeatured, reason }` approve / reject / feature; rejecting needs a `reason` (5–500 chars) that the owner sees |
-| DELETE | `/venues/:id` | owner of it, admin | refused with 409 while the venue has bookings |
+| DELETE | `/venues/:id` | owner of it, admin | refused with 409 while the venue has open or booked requests (decline them first, so the couples know); declined and cancelled requests are deleted with it |
 | POST | `/venues/:id/media` | owner of it, admin | upload one file (multipart field `file`, max 10 MB). Optional field `type`: `photo` (default; JPEG/PNG/WebP/HEIC, 20 per venue) or `360` (a room of the virtual tour; needs field `title`, JPEG/PNG/WebP, 2:1 shape, at least 2000 px wide, 10 per venue). Returns the venue's media list. An **owner's** upload sends an approved or rejected venue back to `pending` |
 | PUT | `/venues/:id/media/order` | owner of it, admin | `{ mediaIds }` in the new order; the first photo is the cover, the first 360° photo is where the tour starts |
 | PATCH | `/venues/:id/media/:mediaId` | owner of it, admin | `{ title }`: rename a 360° room. An **owner's** new name sends an approved or rejected venue back to `pending` (the same name again doesn't) |
 | POST | `/venues/:id/tour-links` | owner of it, admin | `{ fromMediaId, toMediaId, yaw, pitch }` (radians): an arrow in one 360° room that walks to another; placing it again moves it; max 6 per room. Returns all the venue's arrows |
 | DELETE | `/venues/:id/tour-links/:linkId` | owner of it, admin | remove an arrow |
 | DELETE | `/venues/:id/media/:mediaId` | owner of it, admin | delete a photo or room and its file |
+| GET | `/favorites` | couple | saved venues, most recent first (only approved ones; a venue taken down for review comes back by itself once approved) |
+| GET | `/favorites/ids` | couple | just the saved venue ids, to fill in every heart |
+| PUT / DELETE | `/favorites/:venueId` | couple | save / unsave a venue (204; repeating either is fine) |
+| POST | `/booking-requests` | couple | `{ venueId, eventDate: "YYYY-MM-DD", guestCount, budget, contactPhone, contactMethod: call / whatsapp / email, message? }` for an approved venue. The date can't be in the past (Lebanon's date) or more than 5 years ahead. One open request per couple per venue (409 otherwise) |
+| GET | `/booking-requests/mine` | couple | own requests with their venue and status |
+| PATCH | `/booking-requests/:id/cancel` | couple who sent it | while it's `new` or `contacted` |
+| GET | `/booking-requests/received` | owner | requests for any of their venues, with the couple's name, email and phone; optional `?status=`; also returns `newCount` (unhandled, whatever the filter) for the tab badge |
+| PATCH | `/booking-requests/:id/status` | owner of the venue | `{ status: contacted / booked / declined }`, in any order; a request the couple cancelled can't be changed |
 | GET | `/styles`, `/amenities`, `/regions` | anyone | lists for filters and forms |
 | POST | `/amenities` | owner, admin | `{ name }` add an amenity; returns the existing one (200) if the name matches in any case, else 201 |
 | GET | `/health` (no `/api/v1`) | anyone | API and database status |
 | GET | `/uploads/...` (no `/api/v1`) | anyone | uploaded photo files |
 
 | GET | `/viewer/#{tour}` (no `/api/v1`) | anyone | the 360° tour page the app opens in a WebView |
+
+**Booking requests (no calendar):** a couple picks a date and fills in a form (guests, budget, phone, how to reach them, a message). There's no availability calendar and no double-booking check: the venue's team contacts the couple privately, arranges everything outside the app, and only records how it went (`new` → `contacted` → `booked` or `declined`; the couple can cancel while it's open). The couple follows it in the Bookings tab; owners handle them in the Requests tab, which can call, WhatsApp or email the couple directly. Every status change is written to `booking_status_history`. Someone else's request answers 404, so request ids can't be probed.
 
 **Review rule:** anything new that couples would see goes to an admin first. When an owner (not an admin) edits the details, uploads a photo or 360° room, or renames a room of an approved or rejected venue, it goes back to `pending` in the same transaction, and the app says so before they save. Deleting media, changing the order or cover, and placing tour arrows only rearrange content an admin has already seen, so they don't.
 
@@ -149,16 +159,16 @@ This is the same content-based approach the recommendation engine will use. Run 
 
 ## Adding a module
 
-Take **bookings** as the example. Copy the venue files and adapt them:
+Booking requests are a complete example to copy (`bookingRequest.*` in each folder of `api/src/`). Take **reviews** as the next one:
 
-1. **Validator** `api/src/validators/booking.validator.js`: return a list of messages (event date in the future, guest count > 0...).
-2. **Repository** `api/src/repositories/booking.repository.js`: SQL only, `$1` placeholders, functions take an optional `db` so they can run inside a transaction.
-3. **Service** `api/src/services/booking.service.js`: rules and permissions. For bookings: run the create in `withTransaction`, check the date isn't blocked in `venue_availability`, write every status change to `booking_status_history`, and turn the unique-index error (`23505` on `uq_bookings_confirmed_venue_date`) into `conflict("This date is already booked")`.
-4. **Controller** `api/src/controllers/booking.controller.js`: thin, like `venue.controller.js`.
-5. **Route** `api/src/routes/booking.route.js`, then mount it in `api/src/routes/index.js`.
-6. **App**: add functions to `mobile/src/api/bookingApi.js`, a hook in `mobile/src/hooks/`, and replace the matching `PlaceholderScreen` in `mobile/src/navigation/` with the real screen.
+1. **Validator** `api/src/validators/review.validator.js`: return a list of messages (rating 1–5, comment length...).
+2. **Repository** `api/src/repositories/review.repository.js`: SQL only, `$1` placeholders, functions take an optional `db` so they can run inside a transaction.
+3. **Service** `api/src/services/review.service.js`: rules and permissions. For reviews: only a couple with a `booked` request for that venue may review it; save the review and update `venues.rating_avg` / `rating_count` in one `withTransaction`; turn the unique-index error (`23505`, one review per couple per venue) into a `conflict(...)`.
+4. **Controller** `api/src/controllers/review.controller.js`: thin, like `bookingRequest.controller.js`.
+5. **Route** `api/src/routes/review.route.js`, then mount it in `api/src/routes/index.js`.
+6. **App**: add `mobile/src/api/reviewApi.js`, a hook in `mobile/src/hooks/`, and the screen.
 
-Modules still to build: bookings, booking requests for owners, blocked dates, reviews (only after a confirmed booking; update `venues.rating_avg` / `rating_count` in the same transaction), favorites, saved preferences, recommendations, 360° hotspots and splat tours, notifications, admin review of owner-added amenities.
+Built: accounts, venues with review, describe-your-venue search, photos and 360° tours, favorites, booking requests. Still to build: reviews (only after a booked request), notifications (e.g. tell the owner about a new request), Gaussian splat tours, admin review of owner-added amenities. The couple's "For You" tab and the owner's "Blocked dates" tab were removed: the describe-your-venue search covers recommendations, and venues arrange dates privately.
 
 ## Changes from the original ERD
 
@@ -171,7 +181,7 @@ The migrations fix gaps between the ERD and the system design document. Update t
 | `refresh_tokens` | **new**: hashed refresh tokens, so sessions can be revoked |
 | `venues` | added `description`, `latitude`, `longitude`, `price_min`, `price_max`, `status` (pending / approved / rejected), `rating_avg`, `rating_count`, `updated_at` |
 | `amenities`, `venue_amenities` | **new** (were in the design doc, missing from the ERD) |
-| `venue_availability` | **new**: owner-blocked dates |
+| `venue_availability` | **new**: owner-blocked dates (not used by the app: venues arrange dates privately with the couple) |
 | `bookings` | added `notes`, `updated_at`; partial unique index stops two confirmed bookings for the same venue and date |
 | `booking_status_history` | **new**: audit trail of status changes |
 | `reviews` | one review per couple per venue (unique `user_id, venue_id`) |
@@ -180,6 +190,7 @@ The migrations fix gaps between the ERD and the system design document. Update t
 | `venue_media` (migration 010) | added `title` (the room name; required for `360` media) |
 | `tour_links` (migration 011) | new: arrows between 360° rooms (from, to, yaw, pitch); both rooms must belong to the same venue, and deleting a room deletes its arrows |
 | `venues` (migration 009) | added `show_price` (default true). When false, couples get "Price on request" (no numbers in any response), but the price is still used for budget filters and searches |
+| `bookings` (migration 013) | now **booking requests**: added `budget`, `contact_phone`, `contact_method` (call / whatsapp / email); `notes` renamed `message`; statuses `new` / `contacted` / `booked` / `declined` / `cancelled`; the one-confirmed-booking-per-date index is gone (no calendar); one open request per couple per venue; deleted with their venue |
 | `venues` (migration 012) | added `reviewed_snapshot` (JSONB): the venue as it was when last approved or rejected, so admins see what changed since |
 | `venues` (migration 008) | added `rejection_reason` (required when rejected, cleared otherwise), `reviewed_at`, `reviewed_by` |
 | `amenities` | added `created_by` (NULL = built-in, otherwise the owner who added it) and `created_at`; names unique ignoring case (migration 007) |

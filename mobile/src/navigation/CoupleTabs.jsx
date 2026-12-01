@@ -1,7 +1,8 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import ExploreScreen from "../screens/venues/ExploreScreen";
-import PlaceholderScreen from "../screens/PlaceholderScreen";
+import FavoritesScreen from "../screens/favorites/FavoritesScreen";
+import MyBookingsScreen from "../screens/bookings/MyBookingsScreen";
 import ProfileScreen from "../screens/ProfileScreen";
 import { tabScreenOptions } from "./options";
 
@@ -16,25 +17,14 @@ const CoupleTabs = () => (
             options={{ tabBarIcon: icon("search") }}
         />
         <Tab.Screen
-            name="ForYou"
-            component={PlaceholderScreen}
-            options={{ title: "For You", tabBarIcon: icon("sparkles") }}
-            initialParams={{
-                title: "Recommendations",
-                message: "Venues ranked for your budget, guest count and style will appear here."
-            }}
-        />
-        <Tab.Screen
             name="Favorites"
-            component={PlaceholderScreen}
+            component={FavoritesScreen}
             options={{ tabBarIcon: icon("heart") }}
-            initialParams={{ title: "Favorites", message: "Venues you save will appear here." }}
         />
         <Tab.Screen
             name="Bookings"
-            component={PlaceholderScreen}
-            options={{ tabBarIcon: icon("calendar") }}
-            initialParams={{ title: "Your bookings", message: "Your booking requests and their status will appear here." }}
+            component={MyBookingsScreen}
+            options={{ title: "Bookings", tabBarIcon: icon("calendar") }}
         />
         <Tab.Screen
             name="Profile"

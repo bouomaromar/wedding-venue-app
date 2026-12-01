@@ -58,7 +58,7 @@ Demo accounts (password `Password123!` for all of them):
 
 | Email | Role |
 |---|---|
-| `couple@demo.lb` | couple (Rami & Lara): a past booked wedding at Cedar Garden Estate, ready to review |
+| `couple@demo.lb` | couple (Rami & Lara): a past booked wedding ready to review (Cedar Garden Estate, or Lamar Venue) |
 | `couple2@demo.lb` | couple (Nour & Karim): has already reviewed two venues |
 | `owner@demo.lb` | venue owner (owns the 4 demo venues) |
 | `admin@demo.lb` | admin |
@@ -145,7 +145,7 @@ Conventions every endpoint follows:
 
 **Booking requests (no calendar):** a couple picks a date and fills in a form (guests, budget, phone, how to reach them, a message). There's no availability calendar and no double-booking check: the venue's team contacts the couple privately, arranges everything outside the app, and only records how it went (`new` → `contacted` → `booked` or `declined`; the couple can cancel while it's open). The couple follows it in the Bookings tab; owners handle them in the Requests tab, which can call, WhatsApp or email the couple directly. Every status change is written to `booking_status_history`. Someone else's request answers 404, so request ids can't be probed.
 
-**Reviews:** a couple may review a venue once a request there was marked `booked` and the wedding day has come (Lebanon's date), one review per couple per venue, which they can edit or delete. Every change recomputes `venues.rating_avg` / `rating_count` from the reviews in the same transaction, with the venue's row locked, so two reviews saved at once can't leave a wrong average. For demos, `npm run db:seed` adds past booked weddings: `couple2@demo.lb` (Nour & Karim) has reviewed Cedar Garden Estate and Batroun Shore Club, and `couple@demo.lb` can write a review for Cedar Garden Estate. This step also runs on databases seeded earlier and never adds anything twice.
+**Reviews:** a couple may review a venue once a request there was marked `booked` and the wedding day has come (Lebanon's date), one review per couple per venue, which they can edit or delete. Every change recomputes `venues.rating_avg` / `rating_count` from the reviews in the same transaction, with the venue's row locked, so two reviews saved at once can't leave a wrong average. For demos, `npm run db:seed` adds past booked weddings: `couple2@demo.lb` (Nour & Karim) has reviewed two venues, and `couple@demo.lb` can write a review live. It uses Cedar Garden Estate and Batroun Shore Club, or Lamar Venue and Cedars Venue if those demo venues are gone (the first approved venue on each list in `scripts/seed.js`). This step also runs on databases seeded earlier, never adds anything twice, and says what it added or skipped.
 
 **Review rule:** anything new that couples would see goes to an admin first. When an owner (not an admin) edits the details, uploads a photo or 360° room, or renames a room of an approved or rejected venue, it goes back to `pending` in the same transaction, and the app says so before they save. Deleting media, changing the order or cover, and placing tour arrows only rearrange content an admin has already seen, so they don't.
 

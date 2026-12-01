@@ -14,14 +14,22 @@ export const onSessionExpired = (listener) => {
 const notifySessionExpired = () => sessionExpiredListeners.forEach((listener) => listener());
 
 // If several requests fail at once, they all wait for the same refresh call.
+// Resolves to:
+//   "ok"      new tokens saved
+//   "expired" the API refused the refresh token (expired, revoked, account
+//             disabled): the session is over, back to login
+//   "offline" no answer, or a server error: the session may still be fine, so
+//             the tokens are kept and the user stays signed in
 let refreshInFlight = null;
+
+const SESSION_REFUSED = new Set([400, 401, 403]);
 
 const refreshTokens = () => {
     if (!refreshInFlight) {
         refreshInFlight = (async () => {
             const refreshToken = await getRefreshToken();
             if (!refreshToken) {
-                return false;
+                return "expired";
             }
 
             const response = await fetch(`${API_URL}/auth/refresh`, {
@@ -30,21 +38,28 @@ const refreshTokens = () => {
                 body: JSON.stringify({ refreshToken })
             });
 
-            if (!response.ok) {
+            if (SESSION_REFUSED.has(response.status)) {
                 await clearTokens();
-                return false;
+                return "expired";
+            }
+            if (!response.ok) {
+                return "offline";
             }
 
             await saveTokens(await response.json());
-            return true;
+            return "ok";
         })()
-            .catch(() => false)
+            .catch(() => "offline")
             .finally(() => {
                 refreshInFlight = null;
             });
     }
     return refreshInFlight;
 };
+
+// Thrown when the refresh couldn't reach the API; apiFetch's catch turns it
+// into the usual "Can't reach the server" message.
+const offlineError = () => new Error("Couldn't renew the session (no answer from the API)");
 
 // Seconds left before a JWT expires (its "exp" claim), or 0 if unreadable.
 // Only used to renew early; the API still checks every token itself.
@@ -63,8 +78,11 @@ const secondsLeft = (token) => {
 const ensureFreshToken = async () => {
     const accessToken = await getAccessToken();
     if (accessToken && secondsLeft(accessToken) < 30 && (await getRefreshToken())) {
-        if (!(await refreshTokens())) {
+        const result = await refreshTokens();
+        if (result === "expired") {
             notifySessionExpired();
+        } else if (result === "offline") {
+            throw offlineError();
         }
     }
 };
@@ -95,10 +113,13 @@ const apiFetch = async (path, { body, headers, ...options } = {}) => {
         let response = await send();
 
         if (response.status === 401 && (await getRefreshToken())) {
-            if (await refreshTokens()) {
+            const result = await refreshTokens();
+            if (result === "ok") {
                 response = await send();
-            } else {
+            } else if (result === "expired") {
                 notifySessionExpired();
+            } else {
+                throw offlineError();
             }
         }
 

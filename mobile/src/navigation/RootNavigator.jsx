@@ -2,6 +2,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import LoginScreen from "../screens/auth/LoginScreen";
 import RegisterScreen from "../screens/auth/RegisterScreen";
+import VerifyEmailScreen from "../screens/auth/VerifyEmailScreen";
 import ExploreScreen from "../screens/venues/ExploreScreen";
 import VenueDetailsScreen from "../screens/venues/VenueDetailsScreen";
 import VenueFormScreen from "../screens/owner/VenueFormScreen";
@@ -43,6 +44,7 @@ const RootNavigator = () => {
                     <Stack.Group>
                         <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
                         <Stack.Screen name="Register" component={RegisterScreen} options={{ title: "Sign up" }} />
+                        <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} options={{ title: "Confirm your email" }} />
                         <Stack.Screen name="GuestExplore" component={ExploreScreen} options={{ title: "Venues" }} />
                     </Stack.Group>
                 ) : user.role === "owner" ? (

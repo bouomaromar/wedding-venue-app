@@ -34,6 +34,21 @@ const validateRegister = (body) => {
     return errors;
 };
 
+// POST /auth/verify-email  { email, code: "123456" }
+const validateVerifyEmail = (body) => {
+    const errors = [];
+    if (!isEmail(body.email)) {
+        errors.push("A valid email is required");
+    }
+    if (typeof body.code !== "string" || !/^\d{6}$/.test(body.code.trim())) {
+        errors.push("The code is the 6 digits from the email");
+    }
+    return errors;
+};
+
+// POST /auth/resend-code  { email }
+const validateEmailOnly = (body) => (isEmail(body.email) ? [] : ["A valid email is required"]);
+
 const validateLogin = (body) => {
     const errors = [];
 
@@ -54,5 +69,7 @@ const validateRefreshToken = (body) =>
 module.exports = {
     validateRegister,
     validateLogin,
-    validateRefreshToken
+    validateRefreshToken,
+    validateVerifyEmail,
+    validateEmailOnly
 };

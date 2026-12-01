@@ -28,6 +28,18 @@ const login = async (req, res) => {
     res.status(200).json(result);
 };
 
+// emails are compared lowercase with no spaces, as they're stored
+const cleanEmail = (email) => email.trim().toLowerCase();
+
+const verifyEmail = async (req, res) => {
+    const result = await authService.verifyEmail({ email: cleanEmail(req.body.email), code: req.body.code.trim() });
+    res.status(200).json(result);
+};
+
+const resendCode = async (req, res) => {
+    res.status(200).json(await authService.resendCode({ email: cleanEmail(req.body.email) }));
+};
+
 const refresh = async (req, res) => {
     const tokens = await authService.refresh({ refreshToken: req.body.refreshToken });
     res.status(200).json(tokens);
@@ -46,6 +58,8 @@ const me = async (req, res) => {
 module.exports = {
     register,
     login,
+    verifyEmail,
+    resendCode,
     refresh,
     logout,
     me

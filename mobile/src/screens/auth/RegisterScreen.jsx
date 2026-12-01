@@ -15,7 +15,7 @@ const ROLE_OPTIONS = [
     { value: "owner", label: "I own a venue" }
 ];
 
-const RegisterScreen = () => {
+const RegisterScreen = ({ navigation }) => {
     const { register } = useAuth();
     const { form, handleChange } = useForm({
         role: "couple",
@@ -44,14 +44,18 @@ const RegisterScreen = () => {
             return;
         }
 
-        run(() => register({
-            role: form.role,
-            name: form.name.trim(),
-            email: form.email.trim(),
-            password: form.password,
-            phone: form.phone.trim() || undefined,
-            companyName: isOwner ? form.companyName.trim() : undefined
-        }));
+        // the account is created, then confirmed with the code sent to the email
+        run(async () => {
+            const { email, emailSent } = await register({
+                role: form.role,
+                name: form.name.trim(),
+                email: form.email.trim(),
+                password: form.password,
+                phone: form.phone.trim() || undefined,
+                companyName: isOwner ? form.companyName.trim() : undefined
+            });
+            navigation.navigate("VerifyEmail", { email, emailSent });
+        });
     };
 
     return (

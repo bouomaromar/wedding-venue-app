@@ -26,4 +26,24 @@ const registerLimiter = rateLimit({
     handler: tooManyRequests("Too many sign-ups from this device, please try again later")
 });
 
-module.exports = { loginLimiter, registerLimiter };
+// Guessing verification codes: each code already allows only 5 tries; this
+// also caps one device trying codes across many accounts.
+const verifyLimiter = rateLimit({
+    windowMs: 15 * MINUTE,
+    limit: 30,
+    skipSuccessfulRequests: true,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: tooManyRequests("Too many attempts, please try again in a few minutes")
+});
+
+// Stops one device from sending lots of emails (each account is also limited to one a minute).
+const resendLimiter = rateLimit({
+    windowMs: 15 * MINUTE,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: tooManyRequests("Too many codes requested, please try again in a few minutes")
+});
+
+module.exports = { loginLimiter, registerLimiter, verifyLimiter, resendLimiter };

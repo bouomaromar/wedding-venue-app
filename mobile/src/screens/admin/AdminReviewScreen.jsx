@@ -65,6 +65,8 @@ const AdminReviewScreen = ({ navigation }) => {
                 <VenueCard
                     venue={item}
                     showStatus
+                    // in the queue: a first review, or changes to a venue reviewed before
+                    note={status === "pending" ? (item.wasReviewed ? "Changes to review" : "New venue") : undefined}
                     onPress={() => navigation.navigate("VenueDetails", { id: item.id, name: item.name })}
                 />
             )}

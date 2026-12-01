@@ -3,10 +3,11 @@ import StatusBadge from "./StatusBadge";
 import mediaUrl from "../utils/mediaUrl";
 import { colors, formatPriceRange, radius, spacing, typography } from "../theme";
 
-// One venue in a list. Set showStatus on the owner's screen to see approval status.
+// One venue in a list. Set showStatus on the owner's screen to see approval
+// status; `note` adds a short line under it (e.g. "New venue" in the admin queue).
 // When the venue comes from a description search it carries `match`
 // ({ percent, reasons }), shown as "83% match · Garden, Parking".
-const VenueCard = ({ venue, onPress, showStatus = false }) => (
+const VenueCard = ({ venue, onPress, showStatus = false, note }) => (
     <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -41,6 +42,7 @@ const VenueCard = ({ venue, onPress, showStatus = false }) => (
             )}
 
             {showStatus && <View style={styles.status}><StatusBadge status={venue.status} /></View>}
+            {note ? <Text style={styles.note}>{note}</Text> : null}
         </View>
     </Pressable>
 );
@@ -69,6 +71,7 @@ const styles = StyleSheet.create({
     },
     price: { marginTop: spacing.xs, fontSize: 14, fontWeight: "600", color: colors.primary },
     status: { marginTop: spacing.sm },
+    note: { marginTop: spacing.xs, fontSize: 13, fontWeight: "600", color: colors.warning },
     match: { marginTop: spacing.sm, fontSize: 13, lineHeight: 18, color: colors.textMuted },
     matchPercent: { fontWeight: "700", color: colors.success }
 });

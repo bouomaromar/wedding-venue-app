@@ -1,7 +1,7 @@
 const { withTransaction } = require("../config/db");
 const mediaRepository = require("../repositories/media.repository");
 const venueRepository = require("../repositories/venue.repository");
-const { assertCanManage, needsReview } = require("./venue.service");
+const { assertCanManage, needsReview, keepReviewedVersion } = require("./venue.service");
 const storage = require("../storage");
 const { imageSize } = require("image-size");
 const detectImageType = require("../utils/imageType");
@@ -78,8 +78,12 @@ const uploadMedia = async (venueId, file, { type, title }, user) => {
 
     try {
         await withTransaction(async (client) => {
+            const review = needsReview(venue, user);
+            if (review) {
+                await keepReviewedVersion(venueId, client);
+            }
             await mediaRepository.create({ venueId, type, url, title: type === "360" ? title : null }, client);
-            if (needsReview(venue, user)) {
+            if (review) {
                 await venueRepository.sendForReview(venueId, client);
             }
         });
@@ -107,8 +111,12 @@ const renameMedia = async (venueId, mediaId, title, user) => {
     }
 
     await withTransaction(async (client) => {
+        const review = needsReview(venue, user);
+        if (review) {
+            await keepReviewedVersion(venueId, client);
+        }
         await mediaRepository.updateTitle(venueId, mediaId, title, client);
-        if (needsReview(venue, user)) {
+        if (review) {
             await venueRepository.sendForReview(venueId, client);
         }
     });

@@ -39,7 +39,6 @@ const LoginScreen = ({ navigation }) => {
         <FormLayout safeArea>
             <View style={styles.header}>
                 <Text style={styles.brand}>Wedding Venues</Text>
-                <Text style={typography.title}>Welcome back</Text>
                 <Text style={styles.subtitle}>Sign in to book venues and save your favorites.</Text>
             </View>
 

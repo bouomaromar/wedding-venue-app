@@ -115,7 +115,7 @@ something somewhere such that the their them then there these they this those to
 was we wedding weddings venue venues where which while who will wish with would you your event events celebration
 party reception ceremony marry married marriage day perfect beautiful nice lovely amazing dream dreamy best good
 great guest guests people person persons pax around about approximately approx up budget usd dollar dollars max maximum
-under below less than within thousand k plus also too all any one two three both kind sort type style feel vibe vibes
+under below less than within between till until through range thousand k plus also too all any one two three both kind sort type style feel vibe vibes
 `.trim().split(/\s+/));
 
 module.exports = {

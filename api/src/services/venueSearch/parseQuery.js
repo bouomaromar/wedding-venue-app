@@ -22,9 +22,12 @@ const normalize = (text) => text
     .toLowerCase()
     .normalize("NFD").replace(/[̀-ͯ]/g, "")
     .replace(/[’']/g, "")
+    .replace(/[–—]/g, "-")
     .replace(/[^a-z0-9$.,\s-]/g, " ")
     // keep "." and "," only inside numbers ("25,000", "1.5k"), not after words
     .replace(/(?<!\d)[.,]|[.,](?!\d)/g, " ")
+    // a dash between two numbers is a range: "15-30k", "$15,000 - $30,000"
+    .replace(/([\dk])\s*-\s*(?=[\d$])/g, "$1 to ")
     .replace(/-/g, " ")
     .split(/\s+/)
     .filter(Boolean)
@@ -41,13 +44,59 @@ const parseAmount = (digits, unit) => {
     return Math.round(multiplied < 1000 ? multiplied * 1000 : multiplied);
 };
 
-// Finds the budget ("$25,000", "20k", "30 thousand", "15000 usd", "budget 40k")
-// and the guest count ("200 guests", "for 150 people"), and removes them from
-// the text so their numbers aren't read twice.
+// One amount of money inside a range: optional "$", the digits, optional
+// "k"/"thousand", optional "usd"/"dollar" after it.
+const AMOUNT = String.raw`(\$\s*)?(?<![\d,.])(\d[\d,.]*)\s*(k|thousand)?(\s*(?:\$|usd|dollar))?`;
+const GUEST_WORDS = String.raw`(?:guest|people|person|pax|invitee|attendee|ppl)\b`;
+
+// "budget of 15000 up to 30000", "between 20k and 30k", "$15,000 - $30,000",
+// "15-30k" (normalize already turned the dash into "to"). Not followed by a
+// guest word, so "150 to 200 guests" stays a guest count.
+const RANGE_PATTERN = new RegExp(
+    String.raw`(?:\b(?:between|from)\s+)?${AMOUNT}\s+(?:to|up to|and|till|until|through)\s+${AMOUNT}(?!\s*\+?\s*${GUEST_WORDS})`
+);
+const MONEY_WORDS = /\b(?:budget|price|cost|spend|afford|usd|dollar)/;
+
+// Returns { min, max } for a money range, or null. Two plain numbers count as
+// money only when something says so ("$", "k", "budget"...) or both are in
+// the thousands, so "between 150 and 200" isn't read as dollars.
+const extractBudgetRange = (text) => {
+    const match = text.match(RANGE_PATTERN);
+    if (!match) return null;
+
+    const [whole, dollar1, digits1, unit1, currency1, dollar2, digits2, unit2, currency2] = match;
+    const plain1 = Number.parseFloat(digits1.replace(/,/g, ""));
+    const plain2 = Number.parseFloat(digits2.replace(/,/g, ""));
+    const looksLikeMoney = Boolean(dollar1 || unit1 || currency1 || dollar2 || unit2 || currency2)
+        || MONEY_WORDS.test(text)
+        || (plain1 >= 1000 && plain2 >= 1000);
+    if (!looksLikeMoney) return null;
+
+    // "15 to 30k": the "k" belongs to both numbers
+    const first = parseAmount(digits1, unit1 ?? unit2);
+    const second = parseAmount(digits2, unit2);
+    if (first === null || second === null) return null;
+
+    return { min: Math.min(first, second), max: Math.max(first, second), matched: whole };
+};
+
+// Finds the budget ("$25,000", "20k", "30 thousand", "15000 usd", "budget 40k",
+// or a range like "15000 up to 30000") and the guest count ("200 guests",
+// "for 150 people"), and removes them from the text so their numbers aren't
+// read twice. `budget` is the most the couple can spend; `budgetMin` is the
+// lower end of a range, kept only to show the couple how they were understood.
 const extractNumbers = (text) => {
     let rest = ` ${text} `;
     let budget = null;
+    let budgetMin = null;
     let guests = null;
+
+    const range = extractBudgetRange(rest);
+    if (range) {
+        budget = range.max;
+        budgetMin = range.min < range.max ? range.min : null;
+        rest = rest.replace(range.matched, " ");
+    }
 
     const budgetPatterns = [
         /\$\s*(\d[\d,.]*)\s*(k|thousand)?\b/,
@@ -55,7 +104,7 @@ const extractNumbers = (text) => {
         /\b(\d[\d,.]*)\s*(?:\$|usd|dollar)/,
         /\bbudget\s*(?:of|is|around|about|under|max|up to)?\s*(\d[\d,.]*)\s*(k|thousand)?/
     ];
-    for (const pattern of budgetPatterns) {
+    for (const pattern of range ? [] : budgetPatterns) {
         const match = rest.match(pattern);
         if (match) {
             budget = parseAmount(match[1], match[2]);
@@ -78,7 +127,7 @@ const extractNumbers = (text) => {
         }
     }
 
-    return { budget, guests, rest };
+    return { budget, budgetMin, guests, rest };
 };
 
 // Everything the text can match, longest phrases first, so "sea view" wins
@@ -118,10 +167,13 @@ const buildMatchers = (amenityNames) => {
     return matchers.sort((a, b) => b.phrase.length - a.phrase.length);
 };
 
+const dollars = (amount) => `$${amount.toLocaleString("en-US")}`;
+const budgetLabel = (min, max) => (min ? `${dollars(min)} – ${dollars(max)}` : `Up to ${dollars(max)}`);
+
 // Returns what the text asks for, plus `understood`: the list shown to the
 // couple as "Looking for: ..." so they can see how their words were read.
 const parseQuery = (rawText, { amenityNames = [] } = {}) => {
-    const { budget, guests, rest } = extractNumbers(` ${normalize(rawText)} `);
+    const { budget, budgetMin, guests, rest } = extractNumbers(` ${normalize(rawText)} `);
     let text = rest;
 
     const concepts = new Map();
@@ -144,7 +196,8 @@ const parseQuery = (rawText, { amenityNames = [] } = {}) => {
 
     // what's left: meaningful words to look for in names and descriptions
     const keywords = [...new Set(
-        text.split(/\s+/).filter((word) => word.length >= 3 && !STOPWORDS.has(word) && !/^[\d$.,]+$/.test(word))
+        // numbers ("2027", "30k") are never description words
+        text.split(/\s+/).filter((word) => word.length >= 3 && !STOPWORDS.has(word) && !/^[\d$.,]+(k|thousand)?$/.test(word))
     )].slice(0, 8);
 
     const understood = [
@@ -153,7 +206,7 @@ const parseQuery = (rawText, { amenityNames = [] } = {}) => {
         ...[...priceHints].map((hint) => ({ kind: "feature", label: hint.label })),
         ...[...regions].map((region) => ({ kind: "region", label: region })),
         ...(guests ? [{ kind: "guests", label: `${guests} guests` }] : []),
-        ...(budget ? [{ kind: "budget", label: `Up to $${budget.toLocaleString("en-US")}` }] : []),
+        ...(budget ? [{ kind: "budget", label: budgetLabel(budgetMin, budget) }] : []),
         ...keywords.map((word) => ({ kind: "keyword", label: `“${word}”` }))
     ];
 
@@ -164,6 +217,7 @@ const parseQuery = (rawText, { amenityNames = [] } = {}) => {
         regions: [...regions],
         guests,
         budget,
+        budgetMin,
         keywords,
         understood
     };

@@ -9,3 +9,5 @@ node_modules/
 
 # uploaded photos (local storage)
 /api/uploads/
+
+/mobile/mobile/

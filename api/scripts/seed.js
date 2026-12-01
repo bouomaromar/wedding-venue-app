@@ -79,19 +79,27 @@ const demoVenues = [
     }
 ];
 
-// Past weddings the demo venues booked, so reviews can be shown in a demo:
+// Past weddings that venues booked, so reviews can be shown in a demo:
 // reviews open once a booked wedding day has come. Rami & Lara's has no review
 // yet (write one live); Nour & Karim already reviewed theirs.
+// `venues` lists names to try in order; the first approved one found is used,
+// so this works on a fresh database (the demo venues) and on one whose demo
+// venues were replaced by real ones (Lamar Venue, Cedars Venue).
 const demoReviewCouple = { name: "Nour & Karim", email: "couple2@demo.lb", role: ROLES.COUPLE };
 const pastWeddings = [
-    { email: "couple@demo.lb", venue: "Cedar Garden Estate", date: "2026-09-19", guests: 280, budget: 30000 },
     {
-        email: "couple2@demo.lb", venue: "Cedar Garden Estate", date: "2026-06-13", guests: 350, budget: 38000,
-        review: { rating: 5, comment: "The olive trees at sunset were magical, and the team handled everything. Our guests still talk about it." }
+        email: "couple@demo.lb", venues: ["Cedar Garden Estate", "Lamar Venue"],
+        date: "2026-09-19", guests: 280, budget: 30000
     },
     {
-        email: "couple2@demo.lb", venue: "Batroun Shore Club", date: "2025-08-23", guests: 150, budget: 22000,
-        review: { rating: 4, comment: "Beautiful sunset ceremony by the sea. Parking was a bit tight." }
+        email: "couple2@demo.lb", venues: ["Cedar Garden Estate", "Lamar Venue"],
+        date: "2026-06-13", guests: 350, budget: 38000,
+        review: { rating: 5, comment: "A magical evening, and the team handled everything. Our guests still talk about it." }
+    },
+    {
+        email: "couple2@demo.lb", venues: ["Batroun Shore Club", "Cedars Venue"],
+        date: "2025-08-23", guests: 150, budget: 22000,
+        review: { rating: 4, comment: "Beautiful sunset ceremony and lovely food. Parking was a bit tight." }
     }
 ];
 
@@ -174,7 +182,7 @@ const seedDemoData = async () => {
 // is skipped if it's already there, so running the seed again adds nothing.
 const seedDemoReviews = async () => {
     const passwordHash = await bcrypt.hash(DEMO_PASSWORD, SALT_ROUNDS);
-    let added = 0;
+    const report = [];
 
     await withTransaction(async (client) => {
         await client.query(
@@ -184,17 +192,26 @@ const seedDemoReviews = async () => {
         );
 
         for (const wedding of pastWeddings) {
-            const found = await client.query(
-                `SELECT u.id AS "userId", v.id AS "venueId", vo.user_id AS "ownerUserId"
-                 FROM users u, venues v JOIN venue_owners vo ON vo.id = v.owner_id
-                 WHERE u.email = $1 AND v.name = $2`,
-                [wedding.email, wedding.venue]
-            );
-            const ids = found.rows[0];
-            if (!ids) {
-                console.log(`  skipped a past wedding at "${wedding.venue}" (venue or couple not found)`);
+            const couple = await client.query("SELECT id FROM users WHERE email = $1", [wedding.email]);
+            if (couple.rowCount === 0) {
+                report.push(`skipped ${wedding.email}'s past wedding: no account with that email`);
                 continue;
             }
+            // the first approved venue on the list, in the list's order
+            const venue = await client.query(
+                `SELECT v.id, v.name, vo.user_id AS "ownerUserId"
+                 FROM venues v JOIN venue_owners vo ON vo.id = v.owner_id
+                 WHERE v.status = 'approved' AND v.name = ANY($1::text[])
+                 ORDER BY array_position($1::text[], v.name::text), v.created_at
+                 LIMIT 1`,
+                [wedding.venues]
+            );
+            if (venue.rowCount === 0) {
+                report.push(`skipped ${wedding.email}'s past wedding: none of these approved venues exist: ${wedding.venues.join(", ")}`);
+                continue;
+            }
+            const ids = { userId: couple.rows[0].id, venueId: venue.rows[0].id, ownerUserId: venue.rows[0].ownerUserId };
+            const where = `${wedding.email} at ${venue.rows[0].name}`;
 
             const exists = await client.query(
                 "SELECT 1 FROM bookings WHERE user_id = $1 AND venue_id = $2 AND event_date = $3",
@@ -212,7 +229,7 @@ const seedDemoReviews = async () => {
                      VALUES ($1, NULL, 'new', $2), ($1, 'new', 'booked', $3)`,
                     [booking.rows[0].id, ids.userId, ids.ownerUserId]
                 );
-                added += 1;
+                report.push(`added a booked past wedding (${wedding.date}) for ${where}`);
             }
 
             if (wedding.review) {
@@ -222,7 +239,9 @@ const seedDemoReviews = async () => {
                      RETURNING id`,
                     [ids.userId, ids.venueId, wedding.review.rating, wedding.review.comment]
                 );
-                added += review.rowCount;
+                if (review.rowCount > 0) {
+                    report.push(`added a ${wedding.review.rating}-star review by ${where}`);
+                }
             }
 
             // same calculation as reviewRepository.refreshVenueRating
@@ -236,9 +255,12 @@ const seedDemoReviews = async () => {
         }
     });
 
-    console.log(added > 0
-        ? `  added ${added} demo past weddings / reviews (couple2@demo.lb has reviews; couple@demo.lb can write one for Cedar Garden Estate)`
-        : "  demo past weddings and reviews already present");
+    for (const line of report) {
+        console.log(`  ${line}`);
+    }
+    if (report.length === 0) {
+        console.log("  demo past weddings and reviews already present");
+    }
 };
 
 const main = async () => {

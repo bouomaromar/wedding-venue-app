@@ -30,6 +30,38 @@ test("budget formats", () => {
     assert.equal(parseQuery("$12,500").budget, 12500);
 });
 
+test("budget ranges: the higher number is the budget", () => {
+    const cases = {
+        "i have a budget of 15000 up to 30000": [15000, 30000],
+        "budget between 20k and 30k": [20000, 30000],
+        "$15,000 - $30,000": [15000, 30000],
+        "$15,000 – $30,000": [15000, 30000],
+        "15-30k": [15000, 30000],
+        "from 15k to 30k": [15000, 30000],
+        "25000 to 40000 for 200 guests": [25000, 40000]
+    };
+    for (const [text, [min, max]] of Object.entries(cases)) {
+        const parsed = parseQuery(text);
+        assert.equal(parsed.budget, max, text);
+        assert.equal(parsed.budgetMin, min, text);
+        assert.deepEqual(parsed.keywords, [], `${text}: no number left over as a keyword`);
+    }
+
+    const understood = parseQuery("budget of 15000 up to 30000").understood;
+    assert.deepEqual(understood, [{ kind: "budget", label: "$15,000 – $30,000" }]);
+});
+
+test("number ranges that aren't money stay out of the budget", () => {
+    const guests = parseQuery("150 to 200 guests");
+    assert.equal(guests.budget, null);
+    assert.equal(parseQuery("between 150 and 200").budget, null);
+
+    const single = parseQuery("budget 30k for 200 guests");
+    assert.equal(single.budget, 30000);
+    assert.equal(single.budgetMin, null);
+    assert.equal(single.guests, 200);
+});
+
 test("guest formats", () => {
     assert.equal(parseQuery("150 people").guests, 150);
     assert.equal(parseQuery("for 300").guests, 300);

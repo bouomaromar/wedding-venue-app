@@ -1,7 +1,7 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import StatusBadge from "./StatusBadge";
 import mediaUrl from "../utils/mediaUrl";
-import { colors, formatPrice, radius, spacing, typography } from "../theme";
+import { colors, formatPriceRange, radius, spacing, typography } from "../theme";
 
 // One venue in a list. Set showStatus on the owner's screen to see approval status.
 // When the venue comes from a description search it carries `match`
@@ -30,9 +30,8 @@ const VenueCard = ({ venue, onPress, showStatus = false }) => (
             <Text style={typography.caption}>
                 {venue.region} · {venue.capacityMin}–{venue.capacityMax} guests
             </Text>
-            <Text style={styles.price}>
-                {formatPrice(venue.priceMin)} – {formatPrice(venue.priceMax)}
-            </Text>
+            {/* hidden prices arrive as null: "Price on request", never "$0 – $0" */}
+            <Text style={styles.price}>{formatPriceRange(venue.priceMin, venue.priceMax)}</Text>
 
             {venue.match?.reasons?.length > 0 && (
                 <Text style={styles.match} numberOfLines={2}>

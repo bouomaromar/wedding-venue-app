@@ -39,6 +39,8 @@ const showMessage = (text) => {
     box.hidden = false;
 };
 
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
 const isAngle = (value) => typeof value === "number" && Number.isFinite(value);
 
 // Reads and checks the tour from the hash. Only http(s) image URLs are
@@ -55,7 +57,9 @@ const readTour = () => {
         .filter((scene) => typeof scene?.url === "string" && /^https?:\/\//i.test(scene.url))
         .map((scene, index) => ({
             id: String(scene.id ?? index),
-            title: String(scene.title ?? `Spot ${index + 1}`).slice(0, 60),
+            // Photo Sphere Viewer shows captions and gallery names as HTML, and
+            // room names are typed by owners, so they're escaped once, here
+            title: escapeHtml(String(scene.title ?? `Spot ${index + 1}`).slice(0, 60)),
             url: scene.url
         }));
     const ids = new Set(scenes.map((scene) => scene.id));
@@ -146,7 +150,7 @@ const startEditor = ({ scenes, links, spot, view }) => {
                     .map((link) => ({
                         id: link.id,
                         position: { yaw: link.yaw, pitch: link.pitch },
-                        html: `<span class="arrow-label">➜ ${escapeHtml(names.get(link.to))}</span>`,
+                        html: `<span class="arrow-label">➜ ${names.get(link.to)}</span>`, // already escaped
                         anchor: "center center",
                         tooltip: "Tap to remove this arrow"
                     }))
@@ -166,8 +170,6 @@ const startEditor = ({ scenes, links, spot, view }) => {
     viewer.addEventListener("ready", () => tellApp({ type: "ready" }), { once: true });
     viewer.addEventListener("panorama-error", () => tellApp({ type: "error", message: "This spot couldn't be loaded" }));
 };
-
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 const start = () => {
     const tour = readTour();

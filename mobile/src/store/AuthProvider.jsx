@@ -23,8 +23,13 @@ const AuthProvider = ({ children }) => {
                         setUser(currentUser);
                     }
                 }
-            } catch {
-                await clearTokens();
+            } catch (error) {
+                // Only forget the session when the API refused it (401/403).
+                // A network error (laptop's API not started yet, phone offline)
+                // has no status: keep the tokens so the next launch signs in again.
+                if (error.status === 401 || error.status === 403) {
+                    await clearTokens();
+                }
             } finally {
                 if (!cancelled) {
                     setLoading(false);

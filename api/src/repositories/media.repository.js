@@ -5,6 +5,7 @@ const mediaColumns = `
     venue_id AS "venueId",
     type,
     url,
+    title,
     sort_order AS "sortOrder",
     created_at AS "createdAt"
 `;
@@ -30,12 +31,23 @@ const countByVenue = async (venueId, type, db = pool) => {
 };
 
 // New media goes to the end of the list.
-const create = async ({ venueId, type, url }, db = pool) => {
+const create = async ({ venueId, type, url, title = null }, db = pool) => {
     const result = await db.query(
-        `INSERT INTO venue_media (venue_id, type, url, sort_order)
-         VALUES ($1, $2, $3, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM venue_media WHERE venue_id = $1))
+        `INSERT INTO venue_media (venue_id, type, url, title, sort_order)
+         VALUES ($1, $2, $3, $4, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM venue_media WHERE venue_id = $1))
          RETURNING ${mediaColumns}`,
-        [venueId, type, url]
+        [venueId, type, url, title]
+    );
+    return result.rows[0];
+};
+
+// Renames one item, only if it belongs to this venue.
+const updateTitle = async (venueId, mediaId, title, db = pool) => {
+    const result = await db.query(
+        `UPDATE venue_media SET title = $1
+         WHERE id = $2 AND venue_id = $3
+         RETURNING ${mediaColumns}`,
+        [title, mediaId, venueId]
     );
     return result.rows[0];
 };
@@ -68,5 +80,6 @@ module.exports = {
     countByVenue,
     create,
     remove,
-    setOrder
+    setOrder,
+    updateTitle
 };

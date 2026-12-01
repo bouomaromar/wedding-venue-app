@@ -28,7 +28,7 @@ export const updateVenue = async (id, venue) =>
 export const deleteVenue = async (id) =>
     handleResponse(await apiFetch(`/venues/${encodeURIComponent(id)}`, { method: "DELETE" }));
 
-// --- photos. Each call answers with the venue's full, ordered media list.
+// --- photos and 360° rooms. Each call answers with the venue's full, ordered media list.
 
 // Builds the upload form from an image-picker asset (after preparePhoto).
 // Expo's fetch only uploads real file objects, not React Native's old
@@ -36,8 +36,12 @@ export const deleteVenue = async (id) =>
 // so on a phone the photo is wrapped in expo-file-system's File, which reads
 // the bytes from the phone's storage. In a web browser the picker already
 // gives a File.
-const toPhotoForm = async (asset) => {
+// Text fields go before the file so the API reads them first.
+const toPhotoForm = async (asset, fields = {}) => {
     const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+        form.append(key, value);
+    }
 
     if (Platform.OS === "web") {
         const file = asset.file ?? (await (await fetch(asset.uri)).blob());
@@ -55,18 +59,48 @@ export const uploadVenuePhoto = async (venueId, asset) =>
         body: await toPhotoForm(asset)
     }));
 
+// A 360° photo is one room of the virtual tour, so it needs a name ("Garden").
+export const uploadVenuePanorama = async (venueId, asset, title) =>
+    handleResponse(await apiFetch(`/venues/${encodeURIComponent(venueId)}/media`, {
+        method: "POST",
+        body: await toPhotoForm(asset, { type: "360", title })
+    }));
+
+export const renameVenueMedia = async (venueId, mediaId, title) =>
+    handleResponse(await apiFetch(
+        `/venues/${encodeURIComponent(venueId)}/media/${encodeURIComponent(mediaId)}`,
+        { method: "PATCH", body: { title } }
+    ));
+
 export const deleteVenueMedia = async (venueId, mediaId) =>
     handleResponse(await apiFetch(
         `/venues/${encodeURIComponent(venueId)}/media/${encodeURIComponent(mediaId)}`,
         { method: "DELETE" }
     ));
 
-// mediaIds in the new order; the first one becomes the cover photo
+// mediaIds in the new order; the first photo becomes the cover and the
+// first 360° photo the room the tour starts in
 export const reorderVenueMedia = async (venueId, mediaIds) =>
     handleResponse(await apiFetch(`/venues/${encodeURIComponent(venueId)}/media/order`, {
         method: "PUT",
         body: { mediaIds }
     }));
+
+// --- 360° tour arrows. Each call answers with all of the venue's arrows.
+
+// An arrow in room `fromMediaId`, pointing (yaw, pitch) in radians, that takes
+// people to room `toMediaId`. Placing it again moves it.
+export const placeTourLink = async (venueId, { fromMediaId, toMediaId, yaw, pitch }) =>
+    handleResponse(await apiFetch(`/venues/${encodeURIComponent(venueId)}/tour-links`, {
+        method: "POST",
+        body: { fromMediaId, toMediaId, yaw, pitch }
+    }));
+
+export const removeTourLink = async (venueId, linkId) =>
+    handleResponse(await apiFetch(
+        `/venues/${encodeURIComponent(venueId)}/tour-links/${encodeURIComponent(linkId)}`,
+        { method: "DELETE" }
+    ));
 
 // --- admin moderation
 // changes: { status: "approved" | "rejected" | "pending" } and/or { isFeatured: true | false }

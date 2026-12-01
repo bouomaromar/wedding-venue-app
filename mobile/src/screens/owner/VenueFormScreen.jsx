@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Switch, Text, View } from "react-native";
 import FormLayout from "../../components/FormLayout";
 import TextField from "../../components/TextField";
 import ChipSelect from "../../components/ChipSelect";
@@ -50,6 +50,7 @@ const VenueFormScreen = ({ route, navigation }) => {
         <VenueForm
             venueId={id}
             initialValues={data.venue ? toFormValues(data.venue) : emptyVenueForm}
+            venueStatus={data.venue?.status}
             options={data}
             onSaved={(saved) => {
                 if (isEditing) {
@@ -65,7 +66,14 @@ const VenueFormScreen = ({ route, navigation }) => {
     );
 };
 
-const VenueForm = ({ venueId, initialValues, options, onSaved }) => {
+// Shown above "Save changes": an owner's real changes to a reviewed venue send
+// it back to an admin (the API decides; this just says so up front).
+const REVIEW_NOTES = {
+    approved: "Saving changes sends this venue back for review. Couples won't see it until an admin approves it again.",
+    rejected: "Saving your changes sends this venue for review again."
+};
+
+const VenueForm = ({ venueId, initialValues, venueStatus, options, onSaved }) => {
     const { form, handleChange } = useForm(initialValues);
     const [error, setError] = useState("");
     const { run, pending } = useAsyncAction(setError);
@@ -175,6 +183,23 @@ const VenueForm = ({ venueId, initialValues, options, onSaved }) => {
             </View>
             <FieldError message={fieldErrors.price} />
 
+            <View style={styles.switchRow}>
+                <View style={styles.switchText}>
+                    <Text style={styles.switchLabel}>Show my price to couples</Text>
+                    <Text style={styles.switchHint}>
+                        {form.showPrice
+                            ? "Couples see your price range."
+                            : "Couples see \"Price on request\". Your venue still appears when their budget fits your price."}
+                    </Text>
+                </View>
+                <Switch
+                    value={form.showPrice}
+                    onValueChange={handleChange("showPrice")}
+                    trackColor={{ true: colors.primary, false: colors.border }}
+                    accessibilityLabel="Show my price to couples"
+                />
+            </View>
+
             <TextField
                 label="Description (optional)"
                 value={form.description}
@@ -197,6 +222,7 @@ const VenueForm = ({ venueId, initialValues, options, onSaved }) => {
             <View style={styles.footer}>
                 {/* field problems first; otherwise whatever the API answered */}
                 <ErrorMessage message={hasFieldErrors ? "Please fix the fields marked in red." : error} />
+                {REVIEW_NOTES[venueStatus] ? <Text style={styles.reviewNote}>{REVIEW_NOTES[venueStatus]}</Text> : null}
                 <Button title={venueId ? "Save changes" : "Save and add photos"} onPress={handleSave} loading={pending} />
             </View>
         </FormLayout>
@@ -254,8 +280,13 @@ const styles = StyleSheet.create({
     afterChips: { marginTop: spacing.md },
     row: { flexDirection: "row", gap: spacing.md },
     half: { flex: 1 },
+    switchRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.lg },
+    switchText: { flex: 1 },
+    switchLabel: { fontSize: 15, fontWeight: "600", color: colors.text },
+    switchHint: { ...typography.caption, lineHeight: 18, marginTop: 2 },
     description: { marginBottom: spacing.lg },
     footer: { marginTop: spacing.xl, marginBottom: spacing.xxl },
+    reviewNote: { ...typography.caption, lineHeight: 20, marginBottom: spacing.md },
     addAmenity: { marginTop: spacing.md },
     addRow: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm },
     addInput: { flex: 1 },

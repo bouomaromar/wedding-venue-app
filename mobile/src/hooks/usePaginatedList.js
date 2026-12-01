@@ -13,6 +13,8 @@ const usePaginatedList = (fetchPage) => {
     const [refreshing, setRefreshing] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState("");
+    // anything else the endpoint returns with page 1 (e.g. the search's `understood`)
+    const [meta, setMeta] = useState({});
 
     // ignores answers from an older request (filters changed while loading)
     const requestId = useRef(0);
@@ -23,10 +25,12 @@ const usePaginatedList = (fetchPage) => {
             setError("");
             const result = await fetchPage(1);
             if (id === requestId.current) {
-                setItems(result.data);
+                const { data, page: resultPage, limit, total: resultTotal, totalPages: resultPages, ...extra } = result;
+                setItems(data);
                 setPage(1);
-                setTotalPages(result.totalPages);
-                setTotal(result.total);
+                setTotalPages(resultPages);
+                setTotal(resultTotal);
+                setMeta(extra);
             }
         } catch (err) {
             if (id === requestId.current) {
@@ -67,7 +71,7 @@ const usePaginatedList = (fetchPage) => {
         }
     }, [fetchPage, loading, loadingMore, page, totalPages]);
 
-    return { items, total, loading, refreshing, loadingMore, error, refresh, loadMore };
+    return { items, total, meta, loading, refreshing, loadingMore, error, refresh, loadMore };
 };
 
 export default usePaginatedList;

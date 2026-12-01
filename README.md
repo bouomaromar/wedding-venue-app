@@ -109,21 +109,39 @@ Conventions every endpoint follows:
 | POST | `/auth/logout` | anyone | `{ refreshToken }` → revokes it |
 | GET | `/auth/me` | signed in | current user (+ `ownerProfile` for owners) |
 | GET | `/venues` | anyone | approved venues; filters `region`, `guests`, `budget`, `styleId`, `amenityId`, `featured`, `search`; admins can add `status=pending` |
+| GET | `/venues?q=...` | anyone | **describe-your-venue search**: free text such as "outdoor garden near the mountains for 200 guests, budget 30k, with parking". Returns venues ranked best match first, each with `match: { percent, reasons }`, plus `understood` (how the text was read). Can be combined with the other filters |
 | GET | `/venues/mine` | owner | own venues in every status |
 | GET | `/venues/:id` | anyone | details with styles, amenities, media, contact; unapproved venues only for their owner and admins |
-| POST | `/venues` | owner | create (starts as `pending`) |
-| PUT | `/venues/:id` | owner of it, admin | update; `styleIds` / `amenityIds` replace the lists when sent |
-| PATCH | `/venues/:id/status` | admin | `{ status, isFeatured }` approve / reject / feature |
+| POST | `/venues` | owner | create (starts as `pending`); optional `showPrice: false` hides the price from couples |
+| PUT | `/venues/:id` | owner of it, admin | update; `styleIds` / `amenityIds` replace the lists when sent. When the **owner** really changes an approved or rejected venue it goes back to `pending` for review (a save with no changes doesn't) |
+| PATCH | `/venues/:id/status` | admin | `{ status, isFeatured, reason }` approve / reject / feature; rejecting needs a `reason` (5–500 chars) that the owner sees |
 | DELETE | `/venues/:id` | owner of it, admin | refused with 409 while the venue has bookings |
-| POST | `/venues/:id/media` | owner of it, admin | upload one photo (multipart field `file`, JPEG/PNG/WebP/HEIC, max 10 MB, 20 per venue); returns the venue's media list |
-| PUT | `/venues/:id/media/order` | owner of it, admin | `{ mediaIds }` in the new order; the first is the cover |
-| DELETE | `/venues/:id/media/:mediaId` | owner of it, admin | delete a photo and its file |
+| POST | `/venues/:id/media` | owner of it, admin | upload one file (multipart field `file`, max 10 MB). Optional field `type`: `photo` (default; JPEG/PNG/WebP/HEIC, 20 per venue) or `360` (a room of the virtual tour; needs field `title`, JPEG/PNG/WebP, 2:1 shape, at least 2000 px wide, 10 per venue). Returns the venue's media list |
+| PUT | `/venues/:id/media/order` | owner of it, admin | `{ mediaIds }` in the new order; the first photo is the cover, the first 360° photo is where the tour starts |
+| PATCH | `/venues/:id/media/:mediaId` | owner of it, admin | `{ title }`: rename a 360° room |
+| POST | `/venues/:id/tour-links` | owner of it, admin | `{ fromMediaId, toMediaId, yaw, pitch }` (radians): an arrow in one 360° room that walks to another; placing it again moves it; max 6 per room. Returns all the venue's arrows |
+| DELETE | `/venues/:id/tour-links/:linkId` | owner of it, admin | remove an arrow |
+| DELETE | `/venues/:id/media/:mediaId` | owner of it, admin | delete a photo or room and its file |
 | GET | `/styles`, `/amenities`, `/regions` | anyone | lists for filters and forms |
 | POST | `/amenities` | owner, admin | `{ name }` add an amenity; returns the existing one (200) if the name matches in any case, else 201 |
 | GET | `/health` (no `/api/v1`) | anyone | API and database status |
 | GET | `/uploads/...` (no `/api/v1`) | anyone | uploaded photo files |
 
+| GET | `/viewer/#{tour}` (no `/api/v1`) | anyone | the 360° tour page the app opens in a WebView |
+
+**360° tours:** `api/public/viewer/` is a small web page built on [Photo Sphere Viewer](https://photo-sphere-viewer.js.org) (MIT). The app passes the rooms and arrows in the address after `#` (format at the top of `viewer.js`). In **tour** mode (Virtual Tour plugin) couples look around, tap arrows on the floor to walk from room to room, open a strip of rooms to jump anywhere, zoom, and look around by moving the phone. In **edit** mode the owner sees a crosshair and a "Place arrow here" button, and existing arrows as labels; the page tells the app what was tapped (`place`, `link-tap`) and the app saves it through the API. Venue details include the arrows as `tourLinks`. The libraries are served from `node_modules`, so the page needs no internet access. Next steps: VR headset mode, a floor-plan mini-map, then Gaussian-splat 3D tours with Spark.
+
 **Photo storage:** uploaded files are saved in `api/uploads/` (ignored by git) and served at `/uploads/...`. The type is checked from the file's bytes, not the name the phone sends, and files get random names. Everything goes through `api/src/storage/`, so moving to cloud storage (S3 / Cloudflare R2 + CDN, as in the design document) means writing one adapter file and changing `storage/index.js`.
+
+## How the describe-your-venue search works
+
+`api/src/services/venueSearch/` reads what a couple types, with no external AI service:
+
+1. **`vocabulary.js`**: the words couples use, mapped to the database's style tags and amenities ("nature" means Garden / Mountain View / Outdoor Ceremony Area, "sea" means Beach, "getting ready" means Bridal Suite…), plus Lebanese place names mapped to regions. Teach it a new word by adding it here.
+2. **`parseQuery.js`**: finds the budget ("30k", "$25,000"), guest count ("200 guests"), places, and the vocabulary phrases (longest first, so "sea view" isn't read as "view"). Owner-added amenities are matched too. Leftover words become keywords.
+3. **`scoreVenue.js`**: region, guests and budget are strict filters (done in SQL). Every other wish adds points: a matching style 3, an amenity 2, a size/price hint 2, a keyword found in the description 1. Venues matching none are left out; the rest are sorted best first, with the reasons shown on each card.
+
+This is the same content-based approach the recommendation engine will use. Run the unit tests with `npm test` in `api/`.
 
 ## Adding a module
 
@@ -136,7 +154,7 @@ Take **bookings** as the example. Copy the venue files and adapt them:
 5. **Route** `api/src/routes/booking.route.js`, then mount it in `api/src/routes/index.js`.
 6. **App**: add functions to `mobile/src/api/bookingApi.js`, a hook in `mobile/src/hooks/`, and replace the matching `PlaceholderScreen` in `mobile/src/navigation/` with the real screen.
 
-Modules still to build: bookings, booking requests for owners, blocked dates, reviews (only after a confirmed booking; update `venues.rating_avg` / `rating_count` in the same transaction), favorites, saved preferences, recommendations, 360° / splat tours, notifications, admin review of owner-added amenities.
+Modules still to build: bookings, booking requests for owners, blocked dates, reviews (only after a confirmed booking; update `venues.rating_avg` / `rating_count` in the same transaction), favorites, saved preferences, recommendations, 360° hotspots and splat tours, notifications, admin review of owner-added amenities.
 
 ## Changes from the original ERD
 
@@ -155,6 +173,10 @@ The migrations fix gaps between the ERD and the system design document. Update t
 | `reviews` | one review per couple per venue (unique `user_id, venue_id`) |
 | `favorites` | **new** |
 | `user_preferences` | one row per user; added `region`, `updated_at`; free-text `preferred_style` replaced by the `user_preference_styles` bridge table to `style_tags` |
+| `venue_media` (migration 010) | added `title` (the room name; required for `360` media) |
+| `tour_links` (migration 011) | new: arrows between 360° rooms (from, to, yaw, pitch); both rooms must belong to the same venue, and deleting a room deletes its arrows |
+| `venues` (migration 009) | added `show_price` (default true). When false, couples get "Price on request" (no numbers in any response), but the price is still used for budget filters and searches |
+| `venues` (migration 008) | added `rejection_reason` (required when rejected, cleared otherwise), `reviewed_at`, `reviewed_by` |
 | `amenities` | added `created_by` (NULL = built-in, otherwise the owner who added it) and `created_at`; names unique ignoring case (migration 007) |
 
 That makes 16 tables (14 from the design document plus `refresh_tokens` and `user_preference_styles`). All primary keys are UUIDs generated by PostgreSQL. Prices are whole US dollars for the whole event.

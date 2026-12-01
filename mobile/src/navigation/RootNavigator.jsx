@@ -9,6 +9,7 @@ import VenuePhotosScreen from "../screens/owner/VenuePhotosScreen";
 import VenueTourEditScreen from "../screens/owner/VenueTourEditScreen";
 import VenueTourArrowsScreen from "../screens/owner/VenueTourArrowsScreen";
 import VenueTourScreen from "../screens/venues/VenueTourScreen";
+import BookingRequestScreen from "../screens/bookings/BookingRequestScreen";
 import LoadingView from "../components/LoadingView";
 import CoupleTabs from "./CoupleTabs";
 import OwnerTabs from "./OwnerTabs";
@@ -53,7 +54,10 @@ const RootNavigator = () => {
                 ) : user.role === "admin" ? (
                     <Stack.Screen name="AdminHome" component={AdminTabs} options={{ headerShown: false }} />
                 ) : (
-                    <Stack.Screen name="CoupleHome" component={CoupleTabs} options={{ headerShown: false }} />
+                    <Stack.Group>
+                        <Stack.Screen name="CoupleHome" component={CoupleTabs} options={{ headerShown: false }} />
+                        <Stack.Screen name="BookingRequest" component={BookingRequestScreen} options={{ title: "Request to book" }} />
+                    </Stack.Group>
                 )}
 
                 <Stack.Screen name="VenueDetails" component={VenueDetailsScreen} options={{ title: "" }} />

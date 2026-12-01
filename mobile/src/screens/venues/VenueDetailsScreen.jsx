@@ -10,6 +10,7 @@ import PhotoGallery from "../../components/PhotoGallery";
 import TextField from "../../components/TextField";
 import FieldError from "../../components/FieldError";
 import ReviewChanges from "../../components/ReviewChanges";
+import FavoriteButton from "../../components/FavoriteButton";
 import { useVenue } from "../../hooks/useVenues";
 import useAsyncAction from "../../hooks/useAsyncAction";
 import { deleteVenue, moderateVenue } from "../../api/venueApi";
@@ -25,9 +26,14 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     const [actionError, setActionError] = useState("");
     const { run, pending: deleting } = useAsyncAction(setActionError);
 
+    // the heart (couples only; it renders nothing for anyone else) sits in the header
+    const canSave = venue?.status === "approved";
     useLayoutEffect(() => {
-        navigation.setOptions({ title: venue?.name ?? name ?? "Venue" });
-    }, [navigation, venue?.name, name]);
+        navigation.setOptions({
+            title: venue?.name ?? name ?? "Venue",
+            headerRight: canSave ? () => <FavoriteButton venueId={id} venueName={venue?.name ?? name} size={24} /> : undefined
+        });
+    }, [navigation, venue?.name, name, id, canSave]);
 
     // reload when coming back from the edit screen (but not on first open)
     const firstFocus = useRef(true);
@@ -67,7 +73,7 @@ const VenueDetailsScreen = ({ route, navigation }) => {
     const handleDelete = async () => {
         const confirmed = await confirm(
             "Delete this venue?",
-            `"${venue.name}" and its photos will be removed. This can't be undone.`,
+            `"${venue.name}", its photos and its past booking requests will be removed. This can't be undone.`,
             "Delete"
         );
         if (!confirmed) {
@@ -171,7 +177,6 @@ const VenueDetailsScreen = ({ route, navigation }) => {
                     <Text style={typography.caption}>{venue.owner.contactEmail}</Text>
                 </Section>
 
-                {/* bookings is the next module; the request button is its placeholder */}
                 <View style={styles.actions}>
                     {rooms.length > 0 ? (
                         <Button
@@ -182,8 +187,19 @@ const VenueDetailsScreen = ({ route, navigation }) => {
                     ) : (
                         <Button title="No virtual tour yet" variant="secondary" disabled />
                     )}
-                    {isCouple && <Button title="Request this venue (coming soon)" disabled style={styles.gap} />}
-                    {!user && <Text style={styles.hint}>Sign in to request a booking.</Text>}
+                    {isCouple && venue.status === "approved" && (
+                        <>
+                            <Button
+                                title="Request to book"
+                                onPress={() => navigation.navigate("BookingRequest", { venueId: venue.id, venueName: venue.name })}
+                                style={styles.gap}
+                            />
+                            <Text style={styles.hint}>
+                                Share your date, guests and budget. The venue's team contacts you directly to arrange the rest.
+                            </Text>
+                        </>
+                    )}
+                    {!user && <Text style={styles.hint}>Sign in to save venues and request a booking.</Text>}
                 </View>
             </View>
         </ScrollView>

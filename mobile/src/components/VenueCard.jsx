@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import StatusBadge from "./StatusBadge";
+import FavoriteButton from "./FavoriteButton";
 import mediaUrl from "../utils/mediaUrl";
 import { colors, formatPriceRange, radius, spacing, typography } from "../theme";
 
@@ -14,13 +15,17 @@ const VenueCard = ({ venue, onPress, showStatus = false, note }) => (
         accessibilityLabel={`${venue.name}, ${venue.region}`}
         style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
-        {venue.coverUrl ? (
-            <Image source={{ uri: mediaUrl(venue.coverUrl) }} style={styles.cover} accessibilityIgnoresInvertColors />
-        ) : (
-            <View style={[styles.cover, styles.coverPlaceholder]}>
-                <Text style={typography.caption}>No photo yet</Text>
-            </View>
-        )}
+        <View>
+            {venue.coverUrl ? (
+                <Image source={{ uri: mediaUrl(venue.coverUrl) }} style={styles.cover} accessibilityIgnoresInvertColors />
+            ) : (
+                <View style={[styles.cover, styles.coverPlaceholder]}>
+                    <Text style={typography.caption}>No photo yet</Text>
+                </View>
+            )}
+            {/* couples only: renders nothing for guests, owners and admins */}
+            <FavoriteButton venueId={venue.id} venueName={venue.name} onImage style={styles.heart} />
+        </View>
 
         <View style={styles.body}>
             <View style={styles.titleRow}>
@@ -71,6 +76,7 @@ const styles = StyleSheet.create({
     },
     price: { marginTop: spacing.xs, fontSize: 14, fontWeight: "600", color: colors.primary },
     status: { marginTop: spacing.sm },
+    heart: { position: "absolute", top: spacing.sm, right: spacing.sm },
     note: { marginTop: spacing.xs, fontSize: 13, fontWeight: "600", color: colors.warning },
     match: { marginTop: spacing.sm, fontSize: 13, lineHeight: 18, color: colors.textMuted },
     matchPercent: { fontWeight: "700", color: colors.success }

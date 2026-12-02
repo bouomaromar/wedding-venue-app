@@ -38,7 +38,8 @@ body {
 /* "display: flex" above would otherwise beat the hidden attribute, leaving an
    invisible box over the whole viewer that swallows every touch */
 #message[hidden],
-#editor[hidden] {
+#editor[hidden],
+#back[hidden] {
     display: none;
 }
 
@@ -114,4 +115,99 @@ body {
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+}
+
+/* tour: a floor arrow. The plugin lays the whole button flat on the floor,
+   ring on top (further away), room name below it (closer to the visitor). */
+.tour-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    font: inherit;
+}
+
+.tour-arrow svg {
+    flex: none;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: visible;
+}
+
+.tour-arrow .ring {
+    fill: rgba(31, 26, 23, 0.35);
+    stroke: #fbf8f4;
+    stroke-width: 8;
+}
+
+.tour-arrow .chevron {
+    fill: none;
+    stroke: #fbf8f4;
+    stroke-width: 10;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tour-arrow:hover .ring,
+.tour-arrow:active .ring {
+    fill: rgba(122, 46, 70, 0.75);
+}
+
+.tour-arrow__name {
+    max-width: 150%;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(31, 26, 23, 0.8);
+    border: 2px solid #b08d57;
+    color: #fbf8f4;
+    font-size: 26px; /* big: it's seen at an angle on the floor */
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* tour: back to the previous room, top left */
+#back {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top));
+    left: calc(12px + env(safe-area-inset-left));
+    z-index: 100; /* above the viewer and its arrows */
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 24px);
+    padding: 10px 16px 10px 12px;
+    border: 2px solid #b08d57;
+    border-radius: 999px;
+    background: rgba(31, 26, 23, 0.8);
+    color: #fbf8f4;
+    font: 600 15px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+}
+
+#back .back__icon {
+    font-size: 22px;
+    line-height: 14px;
+}
+
+#back .back__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#back:active {
+    transform: scale(0.97);
+}
+
+#back:disabled {
+    opacity: 0.6;
 }

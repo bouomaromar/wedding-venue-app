@@ -15,6 +15,9 @@
 //   { type: "ready" }                once the first spot is shown
 //   { type: "error", message }       on failure
 //   { type: "spot", id }             tour: the visitor moved to another spot
+//
+// In the tour, each floor arrow shows the name of the room it leads to, and a
+// "Back" button walks back through the rooms visited, most recent first.
 //   { type: "place", yaw, pitch }    edit: "Place arrow here" was tapped
 //   { type: "link-tap", linkId }     edit: an existing arrow was tapped
 
@@ -55,13 +58,18 @@ const readTour = () => {
 
     const scenes = (Array.isArray(raw.scenes) ? raw.scenes : [])
         .filter((scene) => typeof scene?.url === "string" && /^https?:\/\//i.test(scene.url))
-        .map((scene, index) => ({
-            id: String(scene.id ?? index),
-            // Photo Sphere Viewer shows captions and gallery names as HTML, and
-            // room names are typed by owners, so they're escaped once, here
-            title: escapeHtml(String(scene.title ?? `Spot ${index + 1}`).slice(0, 60)),
-            url: scene.url
-        }));
+        .map((scene, index) => {
+            const name = String(scene.title ?? "").trim().slice(0, 60) || `Spot ${index + 1}`;
+            return {
+                id: String(scene.id ?? index),
+                // plain text: only ever shown with textContent
+                name,
+                // Photo Sphere Viewer shows captions and gallery names as HTML, and
+                // room names are typed by owners, so they're escaped once, here
+                title: escapeHtml(name),
+                url: scene.url
+            };
+        });
     const ids = new Set(scenes.map((scene) => scene.id));
 
     const links = (Array.isArray(raw.links) ? raw.links : [])
@@ -82,9 +90,34 @@ const readTour = () => {
     };
 };
 
+// A closed ring with a chevron pointing ahead, drawn in a 100×100 box. In the
+// tour it lies flat on the floor, so "up" in the drawing points into the room.
+const ARROW_SVG = `
+<svg viewBox="0 0 100 100" aria-hidden="true">
+    <circle class="ring" cx="50" cy="50" r="42" />
+    <path class="chevron" d="M30 60 L50 38 L70 60" />
+</svg>`;
+
+// One floor arrow: the ring, and under it the name of the room it leads to.
+const buildArrow = (link) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tour-arrow";
+    button.setAttribute("aria-label", `Go to ${link.data.name}`);
+    button.innerHTML = ARROW_SVG; // fixed markup, no user text
+
+    const label = document.createElement("span");
+    label.className = "tour-arrow__name";
+    label.textContent = link.data.name; // owner-typed: text only, never HTML
+    button.append(label);
+    return button;
+};
+
 // The tour couples see: look around, tap an arrow on the floor to walk to the
-// next spot, or pick a spot from the strip at the bottom.
+// next room, tap "Back" to return to the previous one, or pick a room from the
+// strip at the bottom.
 const startTour = ({ scenes, links, start, view }) => {
+    const names = new Map(scenes.map((scene) => [scene.id, scene.name]));
     const nodes = scenes.map((scene) => ({
         id: scene.id,
         panorama: scene.url,
@@ -93,7 +126,11 @@ const startTour = ({ scenes, links, start, view }) => {
         caption: scene.title,
         links: links
             .filter((link) => link.from === scene.id)
-            .map((link) => ({ nodeId: link.to, position: { yaw: link.yaw, pitch: link.pitch } }))
+            .map((link) => ({
+                nodeId: link.to,
+                position: { yaw: link.yaw, pitch: link.pitch },
+                data: { name: names.get(link.to) }
+            }))
     }));
     const hasSpots = scenes.length > 1;
 
@@ -115,15 +152,67 @@ const startTour = ({ scenes, links, start, view }) => {
                 startNodeId: scenes[start].id,
                 renderMode: "3d", // arrows lie on the floor, like a street view
                 preload: true, // load the next spots in the background
-                transitionOptions: { showLoader: true, effect: "fade", speed: "20rpm", rotation: true }
+                transitionOptions: { showLoader: true, effect: "fade", speed: "20rpm", rotation: true },
+                // the name is on the arrow itself, so no hover tooltip (phones can't hover)
+                showLinkTooltip: false,
+                // 3D mode draws it 1.5× this size; taller than wide to fit the name
+                arrowStyle: { element: buildArrow, size: { width: 110, height: 140 } }
             }]
         ]
     });
 
     const tour = viewer.getPlugin(VirtualTourPlugin);
+    const back = setUpBackButton(tour, names);
     viewer.addEventListener("ready", () => tellApp({ type: "ready" }), { once: true });
-    viewer.addEventListener("panorama-error", () => tellApp({ type: "error", message: "This spot couldn't be loaded" }));
-    tour.addEventListener("node-changed", ({ node }) => tellApp({ type: "spot", id: node.id }));
+    viewer.addEventListener("panorama-error", () => {
+        back.refresh(); // a failed move leaves the visitor where they were
+        tellApp({ type: "error", message: "This spot couldn't be loaded" });
+    });
+    tour.addEventListener("node-changed", ({ node, data }) => {
+        back.record(node.id, data.fromNode?.id);
+        tellApp({ type: "spot", id: node.id });
+    });
+};
+
+// The "Back" button: remembers the rooms walked through and goes back one
+// room per tap. Walking into the previous room by any route (the button, an
+// arrow or the strip) counts as going back, so the trail never loops.
+const setUpBackButton = (tour, names) => {
+    const button = document.getElementById("back");
+    const label = button.querySelector(".back__name");
+    const trail = []; // room ids visited before the current one, oldest first
+
+    const refresh = () => {
+        const previous = trail.at(-1);
+        button.hidden = previous === undefined;
+        button.disabled = false;
+        if (previous !== undefined) {
+            label.textContent = names.get(previous); // owner-typed: text only
+            button.setAttribute("aria-label", `Back to ${names.get(previous)}`);
+        }
+    };
+
+    const record = (nodeId, fromId) => {
+        if (trail.at(-1) === nodeId) {
+            trail.pop();
+        } else if (fromId !== undefined && fromId !== nodeId) {
+            trail.push(fromId);
+        }
+        refresh();
+    };
+
+    button.addEventListener("click", () => {
+        const previous = trail.at(-1);
+        if (previous === undefined) return;
+        button.disabled = true; // one move at a time; node-changed re-enables it
+        tour.setCurrentNode(previous)
+            .then((moved) => {
+                if (!moved) refresh(); // another move took over
+            })
+            .catch(refresh);
+    });
+
+    return { record, refresh };
 };
 
 // What the owner sees while placing arrows in one spot: a crosshair in the

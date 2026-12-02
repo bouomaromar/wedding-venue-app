@@ -32,6 +32,11 @@
 <body>
     <div id="viewer" aria-label="360 degree view of the venue"></div>
     <div id="message" hidden></div>
+    <!-- tour only: shown once the visitor has walked into a second room -->
+    <button id="back" type="button" hidden>
+        <span class="back__icon" aria-hidden="true">‹</span>
+        <span class="back__text">Back to <span class="back__name"></span></span>
+    </button>
     <!-- edit mode only: aim the crosshair at a doorway, then tap the button -->
     <div id="editor" hidden>
         <div class="crosshair" aria-hidden="true"></div>

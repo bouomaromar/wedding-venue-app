@@ -113,6 +113,32 @@ const buildArrow = (link) => {
     return button;
 };
 
+// In 3D mode the plugin lays every arrow on one ring around the visitor and
+// places it by direction alone, so doors in nearly the same direction land on
+// top of each other. Each arrow closer than SPREAD_ANGLE to one already placed
+// moves further out along its own line (deeper on the floor, so it also looks
+// smaller and sits higher on screen) until it clears them.
+const SPREAD_ANGLE = Math.PI / 3; // about one arrow and its name wide, at the ring
+const SPREAD_STEP = 1.3; // extra distance per step, in rings
+
+const angleBetween = (a, b) => {
+    const d = Math.abs(a - b) % (2 * Math.PI);
+    return d > Math.PI ? 2 * Math.PI - d : d;
+};
+
+const spreadOut = (roomLinks) => {
+    const placed = []; // { yaw, depth } of the arrows laid so far
+    return roomLinks.map((link) => {
+        const taken = placed
+            .filter((other) => angleBetween(other.yaw, link.yaw) < SPREAD_ANGLE)
+            .map((other) => other.depth);
+        let depth = 1;
+        while (taken.includes(depth)) depth += SPREAD_STEP;
+        placed.push({ yaw: link.yaw, depth });
+        return { link, depth };
+    });
+};
+
 // The tour couples see: look around, tap an arrow on the floor to walk to the
 // next room, tap "Back" to return to the previous one, or pick a room from the
 // strip at the bottom.
@@ -124,11 +150,11 @@ const startTour = ({ scenes, links, start, view }) => {
         thumbnail: scene.url,
         name: scene.title,
         caption: scene.title,
-        links: links
-            .filter((link) => link.from === scene.id)
-            .map((link) => ({
+        links: spreadOut(links.filter((link) => link.from === scene.id))
+            .map(({ link, depth }) => ({
                 nodeId: link.to,
                 position: { yaw: link.yaw, pitch: link.pitch },
+                linkOffset: { depth },
                 data: { name: names.get(link.to) }
             }))
     }));
@@ -156,7 +182,9 @@ const startTour = ({ scenes, links, start, view }) => {
                 // the name is on the arrow itself, so no hover tooltip (phones can't hover)
                 showLinkTooltip: false,
                 // 3D mode draws it 1.5× this size; taller than wide to fit the name
-                arrowStyle: { element: buildArrow, size: { width: 110, height: 140 } }
+                arrowStyle: { element: buildArrow, size: { width: 60, height: 78 } },
+                // spreadOut keeps close arrows apart, so none needs fading out
+                arrowsPosition: { linkOverlapAngle: 0 }
             }]
         ]
     });

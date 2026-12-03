@@ -124,7 +124,7 @@ body {
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    gap: 6px;
+    gap: 4px;
     padding: 0;
     border: 0;
     background: none;
@@ -159,13 +159,13 @@ body {
 }
 
 .tour-arrow__name {
-    max-width: 150%;
-    padding: 6px 14px;
+    max-width: 170%;
+    padding: 3px 9px;
     border-radius: 999px;
     background: rgba(31, 26, 23, 0.8);
-    border: 2px solid #b08d57;
+    border: 1.5px solid #b08d57;
     color: #fbf8f4;
-    font-size: 26px; /* big: it's seen at an angle on the floor */
+    font-size: 15px; /* big: it's seen at an angle on the floor */
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;

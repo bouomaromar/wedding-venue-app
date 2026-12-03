@@ -257,9 +257,13 @@ const AdminActions = ({ venue, onModerate, pending, error }) => {
         <View style={styles.adminBox}>
             <Text style={styles.adminTitle}>Admin review</Text>
             <Text style={styles.adminHint}>
-                {venue.status === "pending" && "Couples can't see this venue until you approve it."}
+                {venue.status === "pending" && (venue.isLive
+                    ? "This venue is live. Couples see the approved version until you approve these changes."
+                    : "Couples can't see this venue until you approve it.")}
                 {venue.status === "approved" && "This venue is live. Featured venues are shown first."}
-                {venue.status === "rejected" && "This venue is hidden from couples."}
+                {venue.status === "rejected" && (venue.isLive
+                    ? "You rejected these changes. Couples still see the approved version."
+                    : "This venue is hidden from couples.")}
             </Text>
             {venue.status === "rejected" && venue.rejectionReason ? (
                 <Text style={styles.reasonText}>Reason given: {venue.rejectionReason}</Text>
@@ -283,14 +287,14 @@ const AdminActions = ({ venue, onModerate, pending, error }) => {
                     />
                     <FieldError message={reasonError} />
                     <View style={styles.row}>
-                        <Button title="Reject venue" onPress={confirmReject} disabled={pending} style={styles.flex} />
+                        <Button title={venue.isLive ? "Reject changes" : "Reject venue"} onPress={confirmReject} disabled={pending} style={styles.flex} />
                         <Button title="Cancel" variant="secondary" onPress={() => setRejecting(false)} style={styles.flex} />
                     </View>
                 </View>
             ) : (
                 <View style={styles.row}>
                     {venue.status !== "approved" && (
-                        <Button title="Approve" onPress={() => onModerate({ status: "approved" })} disabled={pending} style={styles.flex} />
+                        <Button title={venue.isLive ? "Approve changes" : "Approve"} onPress={() => onModerate({ status: "approved" })} disabled={pending} style={styles.flex} />
                     )}
                     {venue.status !== "rejected" && (
                         <Button title="Reject" variant="secondary" onPress={() => setRejecting(true)} disabled={pending} style={styles.flex} />
@@ -316,12 +320,16 @@ const OwnerReviewNote = ({ venue }) => {
     if (venue.status === "rejected") {
         return (
             <View style={[styles.note, styles.noteRejected]}>
-                <Text style={[styles.noteTitle, styles.noteRejectedText]}>Not approved</Text>
+                <Text style={[styles.noteTitle, styles.noteRejectedText]}>
+                    {venue.isLive ? "Your changes weren't approved" : "Not approved"}
+                </Text>
                 {venue.rejectionReason ? (
                     <Text style={[styles.noteText, styles.noteRejectedText]}>{venue.rejectionReason}</Text>
                 ) : null}
                 <Text style={[styles.noteText, styles.noteRejectedText]}>
-                    Fix the details with "Edit details" and save. It will be sent for review again.
+                    {venue.isLive
+                        ? "Couples still see the approved version. Fix your changes and save to send them again."
+                        : "Fix the details with \"Edit details\" and save. It will be sent for review again."}
                 </Text>
             </View>
         );
@@ -330,7 +338,9 @@ const OwnerReviewNote = ({ venue }) => {
         return (
             <View style={[styles.note, styles.notePending]}>
                 <Text style={[styles.noteText, styles.notePendingText]}>
-                    Waiting for an admin to review it. Couples will see it once it's approved.
+                    {venue.isLive
+                        ? "Your changes are waiting for an admin. Couples see the approved version until then; this page shows your changes."
+                        : "Waiting for an admin to review it. Couples will see it once it's approved."}
                 </Text>
             </View>
         );

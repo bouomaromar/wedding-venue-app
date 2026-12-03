@@ -46,13 +46,14 @@ const VenuePhotosScreen = ({ route, navigation }) => {
             venueName={venue?.name ?? name}
             initialMedia={venue.media}
             initialStatus={venue.status}
+            isLive={venue.isLive}
             justCreated={justCreated}
             onDone={() => navigation.goBack()}
         />
     );
 };
 
-const PhotoManager = ({ venueId, venueName, initialMedia, initialStatus, justCreated, onDone }) => {
+const PhotoManager = ({ venueId, venueName, initialMedia, initialStatus, isLive, justCreated, onDone }) => {
     // every API call answers with the full, ordered list, so it replaces this state
     const [media, setMedia] = useState(initialMedia);
     // a new photo sends an approved or rejected venue back for review (the API
@@ -124,7 +125,7 @@ const PhotoManager = ({ venueId, venueName, initialMedia, initialStatus, justCre
             <Text style={styles.hint}>
                 The first photo is the cover couples see in search results. Up to {MAX_PHOTOS} photos.
             </Text>
-            <ReviewNotice status={status} action="Adding photos" style={styles.hint} />
+            <ReviewNotice status={status} isLive={isLive} action="Adding photos" style={styles.hint} />
             <ErrorMessage message={error} />
             <Button
                 title={progress ? `Uploading ${progress.done + 1} of ${progress.total}…` : "Add photos"}
@@ -174,6 +175,11 @@ const PhotoTile = ({ photo, isCover, disabled, onMakeCover, onDelete }) => (
                     <Text style={styles.coverText}>Cover</Text>
                 </View>
             )}
+            {photo.isPending && (
+                <View style={styles.pendingBadge}>
+                    <Text style={styles.pendingText}>Waiting for approval</Text>
+                </View>
+            )}
         </View>
         <View style={styles.tileActions}>
             {!isCover && <TileAction label="Make cover" onPress={onMakeCover} disabled={disabled} />}
@@ -221,6 +227,17 @@ const styles = StyleSheet.create({
         paddingVertical: 2
     },
     coverText: { color: colors.onPrimary, fontSize: 12, fontWeight: "700" },
+    // a photo added to a live venue: couples see it once an admin approves it
+    pendingBadge: {
+        position: "absolute",
+        bottom: spacing.sm,
+        left: spacing.sm,
+        paddingHorizontal: spacing.sm,
+        paddingVertical: 2,
+        borderRadius: radius.sm,
+        backgroundColor: colors.warningBackground
+    },
+    pendingText: { color: colors.warning, fontSize: 12, fontWeight: "700" },
     tileActions: { flexDirection: "row", justifyContent: "space-between", marginTop: spacing.sm, minHeight: 24 },
     action: { paddingVertical: 2 },
     actionDimmed: { opacity: 0.5 },

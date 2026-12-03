@@ -14,9 +14,15 @@ const listColumns = `
     v.is_featured AS "isFeatured",
     v.rating_avg::float AS "ratingAvg",
     v.rating_count AS "ratingCount",
-    (v.reviewed_snapshot IS NOT NULL) AS "wasReviewed",
+    -- a live venue always was (it was approved); "Changes to review" vs "New venue"
+    (v.status = 'approved' OR v.reviewed_snapshot IS NOT NULL) AS "wasReviewed",
+    -- for the owner and admins: "pending" while a live venue's edits wait
+    -- for review (migration 016), else the venue's status
+    COALESCE(v.changes_status, v.status) AS "reviewStatus",
+    (v.status = 'approved') AS "isLive",
+    -- the cover couples see: never a photo still waiting for approval
     (SELECT m.url FROM venue_media m
-     WHERE m.venue_id = v.id AND m.type = 'photo'
+     WHERE m.venue_id = v.id AND m.type = 'photo' AND NOT m.is_pending
      ORDER BY m.sort_order, m.created_at
      LIMIT 1) AS "coverUrl",
     COALESCE((SELECT json_agg(st.name ORDER BY st.name)
@@ -35,6 +41,9 @@ const buildWhere = (filters) => {
     };
 
     if (filters.statuses) add("v.status = ANY(?::text[])", filters.statuses);
+    // the admin's queue: by review status, so a live venue whose edits wait
+    // for review is listed under "pending"
+    if (filters.reviewStatuses) add("COALESCE(v.changes_status, v.status) = ANY(?::text[])", filters.reviewStatuses);
     if (filters.ownerId) add("v.owner_id = ?", filters.ownerId);
     if (filters.region) add("v.region = ?", filters.region);
     if (filters.regions?.length) add("v.region = ANY(?::text[])", filters.regions);
@@ -107,8 +116,8 @@ const findAll = async (filters, { limit, offset }) => {
 };
 
 // A couple's saved venues, most recently saved first. Only live venues: one
-// that's taken down for review disappears until it's approved again, and
-// comes back by itself (the favorite is kept).
+// an admin takes down disappears until it's approved again, and comes back
+// by itself (the favorite is kept). An owner's edits don't take it down.
 const findFavorites = async (userId, { limit, offset }) => {
     const [rows, count] = await Promise.all([
         pool.query(
@@ -150,6 +159,9 @@ const findById = async (id, db = pool) => {
             v.rejection_reason AS "rejectionReason",
             v.reviewed_at AS "reviewedAt",
             v.reviewed_snapshot AS "reviewedSnapshot",
+            v.pending_details AS "pendingDetails",
+            v.changes_status AS "changesStatus",
+            v.changes_rejection_reason AS "changesRejectionReason",
             v.is_featured AS "isFeatured",
             v.rating_avg::float AS "ratingAvg",
             v.rating_count AS "ratingCount",
@@ -168,7 +180,8 @@ const findById = async (id, db = pool) => {
             COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY a.name)
                       FROM venue_amenities va JOIN amenities a ON a.id = va.amenity_id
                       WHERE va.venue_id = v.id), '[]') AS amenities,
-            COALESCE((SELECT json_agg(json_build_object('id', m.id, 'type', m.type, 'url', m.url, 'title', m.title, 'sortOrder', m.sort_order)
+            COALESCE((SELECT json_agg(json_build_object('id', m.id, 'type', m.type, 'url', m.url, 'title', m.title, 'sortOrder', m.sort_order,
+                                                        'isPending', m.is_pending, 'pendingTitle', m.pending_title)
                                       ORDER BY m.sort_order, m.created_at)
                       FROM venue_media m
                       WHERE m.venue_id = v.id), '[]') AS media,
@@ -209,8 +222,9 @@ const create = async (ownerId, venue, db = pool) => {
     return result.rows[0].id;
 };
 
-// `sendForReview`: an owner changed an approved or rejected venue, so it goes
-// back to "pending" (hidden from couples) until an admin looks again.
+// `sendForReview`: an owner changed a rejected venue, so it goes back to
+// "pending" until an admin looks again. (An approved venue's edits are staged
+// instead: saveStagedDetails.)
 const update = async (id, venue, { sendForReview = false } = {}, db = pool) => {
     const result = await db.query(
         `UPDATE venues SET
@@ -236,15 +250,113 @@ const update = async (id, venue, { sendForReview = false } = {}, db = pool) => {
     return result.rows[0]?.id;
 };
 
-// An owner added content couples would see (a photo, a 360° room, a new room
-// name) to an approved or rejected venue: back to "pending" until an admin
-// looks again, like an edit of its details. Already-pending venues are left as they are.
+// An owner added content (a photo, a 360° room, a new room name) to a
+// rejected venue: back to "pending" until an admin looks again, like an edit
+// of its details. Already-pending venues are left as they are. (A live venue's
+// additions are staged instead.)
 const sendForReview = async (id, db = pool) => {
     await db.query(
         `UPDATE venues SET status = 'pending', rejection_reason = NULL, updated_at = now()
          WHERE id = $1 AND status <> 'pending'`,
         [id]
     );
+};
+
+// ---- Staged changes to a live venue (migration 016, services/venueDraft.js)
+
+// The owner's version of a live venue's details and tags; null when it's the
+// same as the live one again.
+const saveStagedDetails = async (id, details, db = pool) => {
+    await db.query(
+        "UPDATE venues SET pending_details = $2, updated_at = now() WHERE id = $1",
+        [id, details ? JSON.stringify(details) : null]
+    );
+};
+
+// Hiding or showing the price is the owner's call and needs no review.
+const updateShowPrice = async (id, showPrice, db = pool) => {
+    await db.query("UPDATE venues SET show_price = $2, updated_at = now() WHERE id = $1", [id, showPrice]);
+};
+
+// After any owner change to a live venue: "pending" if anything is still
+// staged, nothing otherwise. `resubmit`: the owner changed what's staged, so
+// rejected changes go back to the admin ("pending"); a deletion alone
+// doesn't resubmit them.
+const refreshChangesStatus = async (id, { resubmit }, db = pool) => {
+    await db.query(
+        `WITH staged AS (
+            SELECT (v.pending_details IS NOT NULL OR EXISTS (
+                SELECT 1 FROM venue_media m
+                WHERE m.venue_id = v.id AND (m.is_pending OR m.pending_title IS NOT NULL)
+            )) AS has_staged
+            FROM venues v WHERE v.id = $1
+         )
+         UPDATE venues SET
+            changes_status = CASE
+                WHEN NOT (SELECT has_staged FROM staged) THEN NULL
+                WHEN $2 THEN 'pending'
+                ELSE COALESCE(changes_status, 'pending')
+            END,
+            changes_rejection_reason = CASE
+                WHEN (SELECT has_staged FROM staged) THEN changes_rejection_reason
+                ELSE NULL
+            END,
+            updated_at = now()
+         WHERE id = $1 AND status = 'approved'`,
+        [id, resubmit]
+    );
+};
+
+// The admin approved the staged changes. The caller has already copied the
+// staged details into the live columns (update + setStyles/setAmenities);
+// this publishes staged media and clears what was staged.
+const publishStagedChanges = async (id, adminId, db = pool) => {
+    await db.query(
+        `UPDATE venue_media SET
+            is_pending = FALSE,
+            title = COALESCE(pending_title, title),
+            pending_title = NULL
+         WHERE venue_id = $1 AND (is_pending OR pending_title IS NOT NULL)`,
+        [id]
+    );
+    await db.query(
+        `UPDATE venues SET
+            pending_details = NULL,
+            changes_status = NULL,
+            changes_rejection_reason = NULL,
+            reviewed_at = now(),
+            reviewed_by = $2,
+            updated_at = now()
+         WHERE id = $1`,
+        [id, adminId]
+    );
+};
+
+// The admin turned the staged changes down: the live venue stays as it is,
+// the owner keeps their version to fix and send again.
+const rejectStagedChanges = async (id, reason, adminId, db = pool) => {
+    const result = await db.query(
+        `UPDATE venues SET
+            changes_status = 'rejected',
+            changes_rejection_reason = $2,
+            reviewed_at = now(),
+            reviewed_by = $3,
+            updated_at = now()
+         WHERE id = $1 AND changes_status IS NOT NULL
+         RETURNING id`,
+        [id, reason, adminId]
+    );
+    return result.rows[0]?.id;
+};
+
+// Style and amenity names for the given ids, to stage with the details. A
+// missing id means the list isn't valid (the caller checks the counts).
+const findTagsByIds = async (styleIds, amenityIds, db = pool) => {
+    const [styles, amenities] = await Promise.all([
+        db.query("SELECT id, name FROM style_tags WHERE id = ANY($1::uuid[]) ORDER BY name", [styleIds]),
+        db.query("SELECT id, name FROM amenities WHERE id = ANY($1::uuid[]) ORDER BY name", [amenityIds])
+    ]);
+    return { styles: styles.rows, amenities: amenities.rows };
 };
 
 // Replace the venue's tags with exactly this list.
@@ -324,6 +436,12 @@ module.exports = {
     create,
     update,
     sendForReview,
+    saveStagedDetails,
+    updateShowPrice,
+    refreshChangesStatus,
+    publishStagedChanges,
+    rejectStagedChanges,
+    findTagsByIds,
     setStyles,
     setAmenities,
     updateModeration,

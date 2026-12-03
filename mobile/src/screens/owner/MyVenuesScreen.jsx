@@ -35,6 +35,7 @@ const MyVenuesScreen = ({ navigation }) => {
                 <VenueCard
                     venue={item}
                     showStatus
+                    note={item.isLive && item.status !== "approved" ? "Live: couples see the approved version" : undefined}
                     onPress={() => navigation.navigate("VenueDetails", { id: item.id, name: item.name })}
                 />
             )}

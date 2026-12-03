@@ -52,6 +52,7 @@ const VenueFormScreen = ({ route, navigation }) => {
             venueId={id}
             initialValues={data.venue ? toFormValues(data.venue) : emptyVenueForm}
             venueStatus={data.venue?.status}
+            venueIsLive={data.venue?.isLive}
             options={data}
             onSaved={(saved) => {
                 if (isEditing) {
@@ -67,7 +68,7 @@ const VenueFormScreen = ({ route, navigation }) => {
     );
 };
 
-const VenueForm = ({ venueId, initialValues, venueStatus, options, onSaved }) => {
+const VenueForm = ({ venueId, initialValues, venueStatus, venueIsLive, options, onSaved }) => {
     const { form, handleChange } = useForm(initialValues);
     const [error, setError] = useState("");
     const { run, pending } = useAsyncAction(setError);
@@ -216,7 +217,7 @@ const VenueForm = ({ venueId, initialValues, venueStatus, options, onSaved }) =>
             <View style={styles.footer}>
                 {/* field problems first; otherwise whatever the API answered */}
                 <ErrorMessage message={hasFieldErrors ? "Please fix the fields marked in red." : error} />
-                <ReviewNotice status={venueStatus} action="Saving changes" style={styles.reviewNote} />
+                <ReviewNotice status={venueStatus} isLive={venueIsLive} action="Saving changes" style={styles.reviewNote} />
                 <Button title={venueId ? "Save changes" : "Save and add photos"} onPress={handleSave} loading={pending} />
             </View>
         </FormLayout>

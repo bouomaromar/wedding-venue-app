@@ -5,7 +5,11 @@ const mediaColumns = `
     venue_id AS "venueId",
     type,
     url,
-    title,
+    -- the owner's view: a room's new name even before it's approved
+    COALESCE(pending_title, title) AS title,
+    title AS "liveTitle",
+    is_pending AS "isPending",
+    (pending_title IS NOT NULL) AS "renamePending",
     sort_order AS "sortOrder",
     created_at AS "createdAt"
 `;
@@ -30,13 +34,14 @@ const countByVenue = async (venueId, type, db = pool) => {
     return result.rows[0].total;
 };
 
-// New media goes to the end of the list.
-const create = async ({ venueId, type, url, title = null }, db = pool) => {
+// New media goes to the end of the list. `isPending`: added to a live venue,
+// hidden from couples until an admin approves it.
+const create = async ({ venueId, type, url, title = null, isPending = false }, db = pool) => {
     const result = await db.query(
-        `INSERT INTO venue_media (venue_id, type, url, title, sort_order)
-         VALUES ($1, $2, $3, $4, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM venue_media WHERE venue_id = $1))
+        `INSERT INTO venue_media (venue_id, type, url, title, is_pending, sort_order)
+         VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM venue_media WHERE venue_id = $1))
          RETURNING ${mediaColumns}`,
-        [venueId, type, url, title]
+        [venueId, type, url, title, isPending]
     );
     return result.rows[0];
 };
@@ -50,6 +55,15 @@ const updateTitle = async (venueId, mediaId, title, db = pool) => {
         [title, mediaId, venueId]
     );
     return result.rows[0];
+};
+
+// A new name for a live room, waiting for approval; null drops it (the owner
+// went back to the live name).
+const setPendingTitle = async (venueId, mediaId, title, db = pool) => {
+    await db.query(
+        "UPDATE venue_media SET pending_title = $1 WHERE id = $2 AND venue_id = $3",
+        [title, mediaId, venueId]
+    );
 };
 
 // Only deletes media that belongs to this venue, so an id from another
@@ -81,5 +95,6 @@ module.exports = {
     create,
     remove,
     setOrder,
-    updateTitle
+    updateTitle,
+    setPendingTitle
 };

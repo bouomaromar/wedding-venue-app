@@ -1,7 +1,7 @@
 const { withTransaction } = require("../config/db");
 const mediaRepository = require("../repositories/media.repository");
 const venueRepository = require("../repositories/venue.repository");
-const { assertCanManage, needsReview, keepReviewedVersion } = require("./venue.service");
+const { assertCanManage, stagesChanges, needsReview, keepReviewedVersion } = require("./venue.service");
 const storage = require("../storage");
 const { imageSize } = require("image-size");
 const detectImageType = require("../utils/imageType");
@@ -46,10 +46,13 @@ const checkPanorama = (buffer, extension) => {
 // using the same check as editing the venue itself.
 //
 // Moderation: a new photo, a new 360° room or a new room name is content
-// couples would see, so when an owner adds one to an approved or rejected
-// venue, the venue goes back to "pending" in the same transaction (same rule
-// as editing its details). Deleting, reordering and tour arrows only rearrange
-// content an admin has already seen, so they don't.
+// couples would see, so an admin approves it first (same rule as editing the
+// details):
+//   - on a live venue it's staged: couples keep seeing the venue without it
+//     until it's approved (migration 016, venueDraft.js)
+//   - a rejected venue goes back to "pending" in the same transaction
+// Deleting, reordering and tour arrows only rearrange content an admin has
+// already seen, so they apply straight away.
 
 const listMedia = (venueId) => mediaRepository.findByVenue(venueId);
 
@@ -78,11 +81,18 @@ const uploadMedia = async (venueId, file, { type, title }, user) => {
 
     try {
         await withTransaction(async (client) => {
+            const staged = stagesChanges(venue, user);
             const review = needsReview(venue, user);
             if (review) {
                 await keepReviewedVersion(venueId, client);
             }
-            await mediaRepository.create({ venueId, type, url, title: type === "360" ? title : null }, client);
+            await mediaRepository.create(
+                { venueId, type, url, title: type === "360" ? title : null, isPending: staged },
+                client
+            );
+            if (staged) {
+                await venueRepository.refreshChangesStatus(venueId, { resubmit: true }, client);
+            }
             if (review) {
                 await venueRepository.sendForReview(venueId, client);
             }
@@ -111,11 +121,21 @@ const renameMedia = async (venueId, mediaId, title, user) => {
     }
 
     await withTransaction(async (client) => {
+        // a live room keeps its name for couples until the new one is approved;
+        // a room that isn't live yet (staged itself) is simply renamed
+        if (stagesChanges(venue, user) && !item.isPending) {
+            await mediaRepository.setPendingTitle(venueId, mediaId, title === item.liveTitle ? null : title, client);
+            await venueRepository.refreshChangesStatus(venueId, { resubmit: true }, client);
+            return;
+        }
         const review = needsReview(venue, user);
         if (review) {
             await keepReviewedVersion(venueId, client);
         }
         await mediaRepository.updateTitle(venueId, mediaId, title, client);
+        if (stagesChanges(venue, user)) {
+            await venueRepository.refreshChangesStatus(venueId, { resubmit: true }, client);
+        }
         if (review) {
             await venueRepository.sendForReview(venueId, client);
         }
@@ -124,9 +144,16 @@ const renameMedia = async (venueId, mediaId, title, user) => {
 };
 
 const deleteMedia = async (venueId, mediaId, user) => {
-    await assertCanManage(venueId, user);
+    const venue = await assertCanManage(venueId, user);
 
-    const removed = isUuid(mediaId) ? await mediaRepository.remove(venueId, mediaId) : null;
+    const removed = !isUuid(mediaId) ? null : await withTransaction(async (client) => {
+        const row = await mediaRepository.remove(venueId, mediaId, client);
+        // deleting the last staged photo or room leaves nothing to review
+        if (row && venue.status === "approved") {
+            await venueRepository.refreshChangesStatus(venueId, { resubmit: false }, client);
+        }
+        return row;
+    });
     if (!removed) {
         throw notFound("Photo not found");
     }

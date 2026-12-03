@@ -7,6 +7,7 @@ const lookupRepository = require("../repositories/lookup.repository");
 const { parseQuery } = require("./venueSearch/parseQuery");
 const { scoreVenue } = require("./venueSearch/scoreVenue");
 const { toSnapshot, describeChanges } = require("./venueChanges");
+const { DETAIL_FIELDS, publicView, workingView, stagedDetailsFor } = require("./venueDraft");
 const bookingRequestRepository = require("../repositories/bookingRequest.repository");
 const storage = require("../storage");
 const PG = require("../utils/pgErrors");
@@ -31,26 +32,43 @@ const applyPriceVisibility = (venue, canSeePrice) => {
     return { ...rest, priceMin: null, priceMax: null, priceHidden: true };
 };
 
-// The owner's user id is only needed for permission checks, not by the app.
-// Review details (why it was rejected, when) and hidden prices are for the
-// owner and admins only. Admins looking at a pending venue also get `review`:
-// what changed since they last approved or rejected it (venueChanges.js).
-const toPublicVenue = ({ ownerUserId, rejectionReason, reviewedAt, reviewedSnapshot, ...venue }, user) => {
-    if (!canManage({ ownerUserId }, user)) {
-        return applyPriceVisibility(venue, false);
+// What the admin compares a live venue's staged changes with: the live
+// version, as the last decision left it (rejected changes keep their reason,
+// so the admin can check it was fixed).
+const liveSnapshot = (venue) => toSnapshot({
+    ...publicView(venue),
+    status: venue.changesRejectionReason ? "rejected" : "approved",
+    rejectionReason: venue.changesRejectionReason
+});
+
+// Couples get the live venue only (venueDraft.js). The owner and admins get
+// the working version (the live one with the owner's staged changes), with
+// the review status and details: why it was rejected, when, hidden prices.
+// Admins looking at a pending venue also get `review`: what changed since
+// they last approved or rejected it (venueChanges.js).
+const toPublicVenue = (venue, user) => {
+    if (!canManage(venue, user)) {
+        const { ownerUserId, rejectionReason, reviewedAt, reviewedSnapshot, ...live } = publicView(venue);
+        return applyPriceVisibility(live, false);
     }
-    const isAdminReview = user.role === ROLES.ADMIN && venue.status === "pending";
+    const { ownerUserId, reviewedSnapshot, ...working } = workingView(venue);
+    const isAdminReview = user.role === ROLES.ADMIN && working.status === "pending";
+    const review = !isAdminReview ? null
+        : working.isLive ? describeChanges(liveSnapshot(venue), working)
+        : describeChanges(reviewedSnapshot, working);
     return {
-        ...applyPriceVisibility(venue, true),
-        rejectionReason,
-        reviewedAt,
-        ...(isAdminReview && { review: describeChanges(reviewedSnapshot, venue) })
+        ...applyPriceVisibility(working, true),
+        ...(review && { review })
     };
 };
 
-// "Reviewed before?" only matters in the admin's queue ("New venue" vs
-// "Changes to review"), so other lists leave it out.
-const hideReviewFlag = ({ wasReviewed, ...venue }) => venue;
+// Review fields are for the owner and admins. "Reviewed before?" only matters
+// in the admin's queue ("New venue" vs "Changes to review").
+const hideReviewFlag = ({ wasReviewed, reviewStatus, isLive, ...venue }) => venue;
+
+// In the owner's and admin's lists, `status` is the review status: "pending"
+// while a live venue's edits wait for review (it stays live, `isLive`).
+const toManagedListItem = ({ reviewStatus, ...venue }) => ({ ...venue, status: reviewStatus });
 
 // A venue in a couple's list (favorites): no review flag, prices only if shown.
 const toCoupleListItem = (venue) => applyPriceVisibility(hideReviewFlag(venue), false);
@@ -101,9 +119,14 @@ const assertCanManage = async (id, user) => {
     return venue;
 };
 
-// An owner's (not an admin's) changes to an approved or rejected venue go to
-// an admin before couples see them. `venue` needs `status` (findOwnership has it).
-const needsReview = (venue, user) => user.role === ROLES.OWNER && venue.status !== "pending";
+// An owner's (not an admin's) changes go to an admin before couples see them.
+// `venue` needs `status` (findOwnership has it).
+//   stagesChanges: the venue is live, so the edit is staged beside it and
+//                  couples keep the approved version (venueDraft.js)
+//   needsReview:   a rejected venue nobody else can see changes in place
+//                  and goes back to "pending"
+const stagesChanges = (venue, user) => user.role === ROLES.OWNER && venue.status === "approved";
+const needsReview = (venue, user) => user.role === ROLES.OWNER && venue.status === "rejected";
 
 // Call inside the transaction, before an owner's change that sends the venue
 // for review. Venues reviewed before snapshots existed have none yet, and at
@@ -132,7 +155,9 @@ const listVenues = async (query, user) => {
     const isAdmin = user?.role === ROLES.ADMIN;
 
     const filters = {
-        statuses: isAdmin && query.status ? [query.status] : ["approved"],
+        // an admin's ?status= is the review status (a live venue whose edits
+        // wait for review counts as "pending"); everyone else gets live venues
+        ...(isAdmin && query.status ? { reviewStatuses: [query.status] } : { statuses: ["approved"] }),
         region: query.region,
         guests: query.guests ? Number(query.guests) : undefined,
         budget: query.budget ? Number(query.budget) : undefined,
@@ -152,7 +177,7 @@ const listVenues = async (query, user) => {
 
     const { venues, total } = await venueRepository.findAll(filters, pagination);
     return toPage(
-        venues.map((venue) => applyPriceVisibility(isAdmin ? venue : hideReviewFlag(venue), canSeePrices)),
+        venues.map((venue) => applyPriceVisibility(isAdmin ? toManagedListItem(venue) : hideReviewFlag(venue), canSeePrices)),
         total,
         pagination
     );
@@ -211,7 +236,11 @@ const listMyVenues = async (query, user) => {
     const owner = await getOwnerProfile(user);
     const pagination = getPagination(query);
     const { venues, total } = await venueRepository.findAll({ ownerId: owner.id }, pagination);
-    return toPage(venues.map((venue) => applyPriceVisibility(hideReviewFlag(venue), true)), total, pagination);
+    return toPage(
+        venues.map(({ wasReviewed, ...venue }) => applyPriceVisibility(toManagedListItem(venue), true)),
+        total,
+        pagination
+    );
 };
 
 const getVenueById = async (id, user) => {
@@ -241,12 +270,18 @@ const createVenue = async (data, user) => {
     }
 };
 
-// When an owner (not an admin) really changes an approved or rejected venue,
-// it goes back to "pending" so an admin reviews the new details. For a
-// rejected venue that's how the owner resubmits it after fixing it.
+// An owner's (not an admin's) real change goes to an admin first. A live
+// venue's edit is staged beside it, so couples keep the approved version
+// (stageVenueEdit). A rejected venue changes in place and goes back to
+// "pending": that's how the owner resubmits it after fixing it.
 const updateVenue = async (id, data, user) => {
     const venue = await assertCanManage(id, user);
     const current = await venueRepository.findById(id);
+
+    if (stagesChanges(venue, user)) {
+        await stageVenueEdit(current, data);
+        return getVenueById(id, user);
+    }
 
     const sendForReview = needsReview(venue, user) && hasChanges(current, data);
 
@@ -265,10 +300,76 @@ const updateVenue = async (id, data, user) => {
     return getVenueById(id, user);
 };
 
+// An owner's edit of a live venue: saved beside it, not over it. Couples keep
+// the approved details until an admin approves these. Hiding or showing the
+// price applies at once (it needs no review).
+const stageVenueEdit = async (current, data) => {
+    const working = workingView(current);
+    const styleIds = data.styleIds ?? working.styles.map((tag) => tag.id);
+    const amenityIds = data.amenityIds ?? working.amenities.map((tag) => tag.id);
+
+    const tags = await venueRepository.findTagsByIds(styleIds, amenityIds);
+    if (tags.styles.length !== new Set(styleIds).size || tags.amenities.length !== new Set(amenityIds).size) {
+        throw badRequest("One or more style or amenity ids don't exist");
+    }
+    const details = {
+        ...Object.fromEntries(DETAIL_FIELDS.map((field) => [field, data[field] ?? null])),
+        styles: tags.styles,
+        amenities: tags.amenities
+    };
+
+    await withTransaction(async (client) => {
+        await venueRepository.lock(current.id, client);
+        // a "Save" with no real changes leaves the review status alone
+        if (hasChanges(working, { ...data, styleIds, amenityIds })) {
+            await venueRepository.saveStagedDetails(current.id, stagedDetailsFor(current, details), client);
+            await venueRepository.refreshChangesStatus(current.id, { resubmit: true }, client);
+        }
+        if (data.showPrice !== undefined && data.showPrice !== current.showPrice) {
+            await venueRepository.updateShowPrice(current.id, data.showPrice, client);
+        }
+    });
+};
+
+// The admin's decision on a live venue's staged changes. Approving copies the
+// staged details into the live venue and publishes staged photos, rooms and
+// room names; rejecting leaves the live venue as it is. Either way couples
+// never lose the venue.
+const moderateStagedChanges = async (venue, { status, reason, isFeatured }, user) => {
+    if (status === "pending") {
+        throw badRequest("This venue's changes are already waiting for review");
+    }
+    await withTransaction(async (client) => {
+        await venueRepository.lock(venue.id, client);
+        if (status === "rejected") {
+            await venueRepository.rejectStagedChanges(venue.id, reason, user.id, client);
+        } else {
+            const staged = venue.pendingDetails;
+            if (staged) {
+                await venueRepository.update(venue.id, staged, {}, client);
+                await venueRepository.setStyles(venue.id, staged.styles.map((tag) => tag.id), client);
+                await venueRepository.setAmenities(venue.id, staged.amenities.map((tag) => tag.id), client);
+            }
+            await venueRepository.publishStagedChanges(venue.id, user.id, client);
+            const approved = await venueRepository.findById(venue.id, client);
+            await venueRepository.saveReviewedSnapshot(venue.id, toSnapshot(approved), {}, client);
+        }
+        if (isFeatured !== undefined) {
+            await venueRepository.updateModeration(venue.id, { isFeatured }, user.id, client);
+        }
+    });
+};
+
 // Approving or rejecting also records what the venue looks like now, so if
 // the owner changes it later the admin sees only what's different. (Featuring
 // alone isn't a review, so it doesn't.)
 const moderateVenue = async (id, changes, user) => {
+    const current = isUuid(id) ? await venueRepository.findById(id) : null;
+    if (current?.changesStatus && changes.status) {
+        await moderateStagedChanges(current, changes, user);
+        return getVenueById(id, user);
+    }
+
     const updatedId = !isUuid(id) ? null : await withTransaction(async (client) => {
         const updated = await venueRepository.updateModeration(id, changes, user.id, client);
         if (updated && (changes.status === "approved" || changes.status === "rejected")) {
@@ -321,6 +422,7 @@ module.exports = {
     moderateVenue,
     deleteVenue,
     assertCanManage,
+    stagesChanges,
     needsReview,
     keepReviewedVersion,
     toCoupleListItem,

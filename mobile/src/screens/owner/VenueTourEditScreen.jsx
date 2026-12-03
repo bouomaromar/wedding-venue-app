@@ -56,13 +56,14 @@ const VenueTourEditScreen = ({ route, navigation }) => {
             venueName={venue?.name ?? name}
             initialMedia={venue.media}
             initialStatus={venue.status}
+            isLive={venue.isLive}
             onPreview={() => navigation.navigate("VenueTour", { id, name: venue?.name ?? name })}
             onConnect={() => navigation.navigate("VenueTourArrows", { id, name: venue?.name ?? name })}
         />
     );
 };
 
-const TourManager = ({ venueId, venueName, initialMedia, initialStatus, onPreview, onConnect }) => {
+const TourManager = ({ venueId, venueName, initialMedia, initialStatus, isLive, onPreview, onConnect }) => {
     // every API call answers with the full, ordered media list, so it replaces this state
     const [media, setMedia] = useState(initialMedia);
     // a new room or room name sends an approved or rejected venue back for
@@ -146,7 +147,7 @@ const TourManager = ({ venueId, venueName, initialMedia, initialStatus, onPrevie
                 A 360° photo is twice as wide as it is tall; take it with a 360° camera. Up to {MAX_ROOMS} rooms.
             </Text>
 
-            <ReviewNotice status={status} action="Adding or renaming rooms" style={styles.hint} />
+            <ReviewNotice status={status} isLive={isLive} action="Adding or renaming rooms" style={styles.hint} />
             <ErrorMessage message={error} />
 
             {remaining > 0 ? (
@@ -244,6 +245,11 @@ const RoomRow = ({ room, isStart, editing, disabled, onStartRename, onCancelRena
             ) : (
                 <>
                     <Text style={styles.roomTitle}>{room.title}</Text>
+                    {(room.isPending || room.renamePending) && (
+                        <Text style={styles.pendingNote}>
+                            {room.isPending ? "New room, waiting for approval" : "New name, waiting for approval"}
+                        </Text>
+                    )}
                     <View style={styles.rowActions}>
                         <RowAction label="Rename" onPress={onStartRename} disabled={disabled} />
                         {!isStart && <RowAction label="Start here" onPress={onMakeStart} disabled={disabled} />}
@@ -297,6 +303,7 @@ const styles = StyleSheet.create({
     },
     startText: { color: colors.onPrimary, fontSize: 12, fontWeight: "700" },
     roomTitle: { ...typography.subheading, marginTop: spacing.sm },
+    pendingNote: { ...typography.caption, color: colors.warning, marginTop: 2 },
     renameBox: { marginTop: spacing.sm },
     rowActions: { flexDirection: "row", gap: spacing.lg, marginTop: spacing.sm, minHeight: 24 },
     action: { paddingVertical: 2 },

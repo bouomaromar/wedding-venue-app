@@ -12,7 +12,8 @@ import { colors, spacing } from "../../theme";
 
 // The venues the couple saved with the heart, most recent first. Un-hearting
 // one here hides it at once; venues hearted elsewhere show up when the tab opens.
-// A venue that's taken down for review disappears until it's approved again.
+// A venue an admin takes down disappears until it's approved again (an
+// owner's edits don't take it down: couples keep the approved version).
 const FavoritesScreen = ({ navigation }) => {
     const { items, loading, refreshing, loadingMore, error, refresh, loadMore } = useFavoriteVenues();
     const { isFavorite } = useFavorites();
